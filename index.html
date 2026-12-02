@@ -1690,6 +1690,41 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
   .tbl-prog td:nth-child(3) { padding-left: 3px; }
 }
 
+/* ── 모바일(≤640px) 상단 탭 바 ──────────────────────────────────────────
+   320 / 360 / 390px 에서 [대시보드] [업체리스트 +건수] [자료] [멘토 보고] 를
+   스크롤·말줄임·줄바꿈 없이 한 줄에 담는다.
+   · 탭 바 안쪽 여백 3px · 버튼 사이 2px · 버튼 좌우 6px(가변), 글자 12.5px,
+     건수 배지 10px, 버튼 최소 높이 44px(터치 영역).
+   · 버튼은 내용 폭 기준으로 늘어나(flex:1 1 auto) 남는 폭을 나눠 가지므로
+     건수가 두 자리든 세 자리든 잘리지 않는다.
+   · 이 블록은 max-width:640px 전용 — 데스크톱·태블릿(≥641px)은 손대지 않는다. */
+@media (max-width: 640px) {
+  .topbar .tabbar {
+    width: 100%;
+    max-width: 100%;
+    gap: 2px;
+    padding: 3px;
+    overflow: visible;
+    justify-content: space-between;
+  }
+  .topbar .tab-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 6px;
+    gap: 4px;
+    font-size: 12.5px;
+    letter-spacing: -0.01em;
+    justify-content: center;
+  }
+  .topbar .tab-btn .tab-count {
+    flex: 0 0 auto;
+    font-size: 10px;
+    padding: 1px 5px;
+    line-height: 1.45;
+  }
+}
+
 /* ── 설치형(PWA) 안내 UI ──────────────────────────────────────────────
    · 상단 바에 '설치' 알약 버튼(레이아웃 높이 변화 없음) — 데이터 영역을 가리지 않는다.
    · iPhone Safari 는 하단 안내 카드(닫기 기억). */
