@@ -1715,6 +1715,9 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
   border: 1px solid #e5e8ee; background: #fff; color: #4d5665; border-radius: 999px;
   font: inherit; font-size: 12px; font-weight: 700; padding: 4px 10px; cursor: pointer;
 }
+
+/* 로그인 게이트: 카드 하단 전체 폭 설치 버튼 */
+#gate #pwa-install { width: 100%; justify-content: center; height: 38px; margin-top: 14px; font-size: 13px; }
 </style>
 </head>
 
@@ -6081,19 +6084,18 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
 
-  /* ── 설치 버튼: 상단 바(작성자 영역 옆) ─────────────────────────────
-     데이터 표를 가리지 않도록 고정(FAB) 대신 상단 바 안에 둔다. 로그인 후 셸이 그려질 때 마운트. */
-  function mountButton() {
-    var tb = document.getElementById('topbar');
-    if (!tb) return null;                       /* 아직 게이트 화면 */
-    var btn = document.getElementById('pwa-install');
-    if (btn && btn.parentNode) return btn;
-    btn = document.createElement('button');
+  /* ── 설치 버튼 ──────────────────────────────────────────────────────
+     로그인 게이트에서는 카드 아래, 앱에서는 상단 바(작성자 영역 옆)에 붙인다.
+     고정(FAB)이 아니라 문서 흐름 안에 두어 데이터 표를 가리지 않는다. */
+  var BTN_HTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg><span>앱 설치</span>';
+
+  function makeButton() {
+    var btn = document.createElement('button');
     btn.id = 'pwa-install';
     btn.type = 'button';
     btn.hidden = true;
-    btn.setAttribute('aria-label', '앱으로 설치');
-    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg><span>앱 설치</span>';
+    btn.setAttribute('aria-label', '앱 설치');
+    btn.innerHTML = BTN_HTML;
     btn.addEventListener('click', function () {
       if (!deferred) return;
       var p = deferred;
@@ -6102,36 +6104,42 @@ document.addEventListener('DOMContentLoaded', function () {
       try {
         p.prompt();
         p.userChoice.then(function (res) {
-          if (res && res.outcome === 'dismissed') {
-            ls(LS_INSTALL, String(Date.now()));
-          }
+          if (res && res.outcome === 'dismissed') ls(LS_INSTALL, String(Date.now()));
         });
       } catch (e) { /* 무시 */ }
     });
-    var who = document.getElementById('who-bar');
-    if (who && who.parentNode === tb) who.after(btn);
-    else tb.appendChild(btn);
     return btn;
   }
 
-  function showButton() {
-    if (standalone() || dismissedRecently()) return false;
-    var b = mountButton();
-    if (!b) return false;
-    b.hidden = false;
+  function syncButton() {
+    if (!deferred || standalone() || dismissedRecently()) return false;
+    var btn = document.getElementById('pwa-install') || makeButton();
+    var tb = document.getElementById('topbar');
+    var who = tb && document.getElementById('who-bar');
+    var gateCard = document.querySelector('#gate .gate-card');
+
+    if (tb) {
+      if (who && who.parentNode === tb) who.after(btn);
+      else tb.appendChild(btn);
+    } else if (gateCard) {
+      if (btn.parentNode !== gateCard) gateCard.appendChild(btn);
+    } else {
+      return false;
+    }
+    btn.hidden = false;
     return true;
   }
 
   window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault();
     deferred = e;
-    showButton();          /* 상단 바가 아직 없으면(로그인 전) 아래 옵저버가 잡아준다 */
+    syncButton();          /* 게이트 카드 또는 상단 바에 즉시 표시 */
   });
 
   window.addEventListener('appinstalled', function () {
     deferred = null;
     var b = document.getElementById('pwa-install');
-    if (b) b.hidden = true;
+    if (b) b.remove();
     var ios = document.getElementById('pwa-ios');
     if (ios) ios.classList.remove('on');
   });
@@ -6161,20 +6169,21 @@ document.addEventListener('DOMContentLoaded', function () {
     mountIOSHint().classList.add('on');
   }
 
-  /* 로그인 후 셸(#topbar)이 그려지는 시점에 설치 버튼을 붙인다 */
-  function watchShell() {
-    if (typeof MutationObserver !== 'function') return;
-    var mo = new MutationObserver(function () {
-      if (!deferred || document.getElementById('pwa-install')) return;
-      if (showButton()) mo.disconnect();
-    });
-    mo.observe(document.documentElement, { childList: true, subtree: true });
+  /* 게이트 → 앱 전환 등 화면이 바뀌어도 버튼 위치를 따라가게 한다.
+     (DOM 변이 감시 대신 가벼운 주기 확인 — 앱 렌더와 서로 자극하지 않는다) */
+  var syncTimer = null;
+  function startSync() {
+    if (syncTimer) return;
+    syncTimer = setInterval(function () {
+      if (!deferred) { clearInterval(syncTimer); syncTimer = null; return; }
+      syncButton();
+    }, 800);
   }
 
   function init() {
     registerSW();
     showIOSHint();
-    watchShell();
+    startSync();
     if (standalone()) {
       var b = document.getElementById('pwa-install');
       if (b) b.hidden = true;
