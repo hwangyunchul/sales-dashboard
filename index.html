@@ -1621,6 +1621,16 @@ body.site-readonly .todo, body.site-readonly tr { cursor: default; }
 }
 
 </style>
+<link rel="manifest" href="/sales-dashboard/manifest.webmanifest">
+<meta name="theme-color" content="#11151c">
+<meta name="application-name" content="영업 대시보드">
+<link rel="apple-touch-icon" sizes="180x180" href="/sales-dashboard/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/sales-dashboard/icons/icon-192.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/sales-dashboard/icons/favicon-32.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="영업 대시보드">
 <style>/* 로그인 게이트 — 앱 토큰만 사용 */
 #gate[hidden] { display: none !important; }
 #gate { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 32px 20px; background: var(--ink-25); }
@@ -1678,6 +1688,34 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
   .tbl-prog th:nth-child(7), .tbl-prog td:nth-child(7) { width: 121px; }
   .tbl-prog td.prog-grade-cell { text-align: right; padding-right: 3px; }
   .tbl-prog td:nth-child(3) { padding-left: 3px; }
+}
+
+/* ── 설치형(PWA) 안내 UI ─────────────────────────────────────────────── */
+#pwa-install {
+  position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 900;
+  display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px;
+  border: 0; border-radius: 999px; background: #11151c; color: #fff;
+  font: inherit; font-size: 13.5px; font-weight: 700; letter-spacing: -0.01em;
+  box-shadow: 0 10px 26px rgba(17, 21, 28, .28); cursor: pointer;
+}
+#pwa-install:hover { background: #1f2937; }
+#pwa-install svg { width: 16px; height: 16px; flex: 0 0 auto; }
+#pwa-install[hidden] { display: none !important; }
+
+#pwa-ios {
+  position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 900;
+  display: none; padding: 14px 14px 12px; background: #fff; border: 1px solid #e5e8ee; border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(17, 21, 28, .20); color: #252b35; font-size: 13px; line-height: 1.55;
+}
+#pwa-ios.on { display: block; }
+#pwa-ios .pwa-ios-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 800; font-size: 13.5px; color: #11151c; }
+#pwa-ios p { margin: 6px 0 0; }
+#pwa-ios .pwa-ios-x {
+  border: 1px solid #e5e8ee; background: #fff; color: #4d5665; border-radius: 999px;
+  font: inherit; font-size: 12px; font-weight: 700; padding: 4px 10px; cursor: pointer;
+}
+@media (max-width: 640px) {
+  #pwa-install { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
 }
 </style>
 </head>
@@ -6002,6 +6040,136 @@ document.addEventListener('DOMContentLoaded', function () {
   if (c) c.hidden = false;
   window.__boot();
 });
+</script>
+<script>/* 설치형(PWA) 등록 + 설치 버튼 / iOS 홈 화면 추가 안내 */
+(function () {
+  var SCOPE = '/sales-dashboard/';
+  var LS_INSTALL = 'pwa_install_dismissed_at';
+  var LS_IOS = 'pwa_ios_hint_dismissed';
+  var deferred = null;
+
+  function standalone() {
+    try {
+      return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    } catch (e) { return false; }
+  }
+  function isIOS() {
+    var ua = navigator.userAgent || '';
+    return /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+  function isIOSSafari() {
+    var ua = navigator.userAgent || '';
+    return isIOS() && /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|Whale|NAVER|KAKAOTALK/i.test(ua);
+  }
+  function ls(k, v) {
+    try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; }
+  }
+  function dismissedRecently() {
+    var t = parseInt(ls(LS_INSTALL) || '0', 10);
+    return t > 0 && (Date.now() - t) < 7 * 24 * 3600 * 1000;
+  }
+
+  /* ── 서비스 워커 (범위 한정) ──────────────────────────────────────── */
+  function registerSW() {
+    if (!('serviceWorker' in navigator)) return;
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost') return;
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register(SCOPE + 'sw.js', {
+        scope: SCOPE,
+        updateViaCache: 'none'
+      }).then(function (reg) {
+        if (reg && reg.update) reg.update().catch(function () {});
+      }).catch(function () { /* 등록 실패는 앱 동작에 영향 없음 */ });
+    });
+  }
+
+  /* ── 설치 버튼 ──────────────────────────────────────────────────── */
+  function mountButton() {
+    var btn = document.getElementById('pwa-install');
+    if (btn) return btn;
+    btn = document.createElement('button');
+    btn.id = 'pwa-install';
+    btn.type = 'button';
+    btn.hidden = true;
+    btn.setAttribute('aria-label', '앱으로 설치');
+    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg><span>앱 설치</span>';
+    btn.addEventListener('click', function () {
+      if (!deferred) return;
+      var p = deferred;
+      deferred = null;
+      btn.hidden = true;
+      try {
+        p.prompt();
+        p.userChoice.then(function (res) {
+          if (res && res.outcome === 'dismissed') {
+            ls(LS_INSTALL, String(Date.now()));
+          }
+        });
+      } catch (e) { /* 무시 */ }
+    });
+    document.body.appendChild(btn);
+    return btn;
+  }
+
+  function showButton() {
+    if (standalone() || dismissedRecently()) return;
+    mountButton().hidden = false;
+  }
+
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    deferred = e;
+    showButton();
+  });
+
+  window.addEventListener('appinstalled', function () {
+    deferred = null;
+    var b = document.getElementById('pwa-install');
+    if (b) b.hidden = true;
+    var ios = document.getElementById('pwa-ios');
+    if (ios) ios.classList.remove('on');
+  });
+
+  /* ── iOS Safari: 홈 화면 추가 안내 ──────────────────────────────── */
+  function mountIOSHint() {
+    var box = document.getElementById('pwa-ios');
+    if (box) return box;
+    box = document.createElement('div');
+    box.id = 'pwa-ios';
+    box.setAttribute('role', 'note');
+    box.innerHTML =
+      '<div class="pwa-ios-h"><span>홈 화면에 추가</span>'
+      + '<button type="button" class="pwa-ios-x" aria-label="안내 닫기">닫기</button></div>'
+      + '<p>Safari 하단의 <b>공유</b> 버튼을 누른 뒤 <b>홈 화면에 추가</b>를 선택하면 앱처럼 전체 화면으로 열립니다.</p>';
+    box.querySelector('.pwa-ios-x').addEventListener('click', function () {
+      ls(LS_IOS, '1');
+      box.classList.remove('on');
+    });
+    document.body.appendChild(box);
+    return box;
+  }
+
+  function showIOSHint() {
+    if (standalone() || ls(LS_IOS) === '1') return;
+    if (!isIOSSafari()) return;
+    mountIOSHint().classList.add('on');
+  }
+
+  function init() {
+    registerSW();
+    showIOSHint();
+    if (standalone()) {
+      var b = document.getElementById('pwa-install');
+      if (b) b.hidden = true;
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
 </script>
 </body>
 </html>
