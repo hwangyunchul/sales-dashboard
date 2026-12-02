@@ -1690,16 +1690,17 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
   .tbl-prog td:nth-child(3) { padding-left: 3px; }
 }
 
-/* ── 설치형(PWA) 안내 UI ─────────────────────────────────────────────── */
+/* ── 설치형(PWA) 안내 UI ──────────────────────────────────────────────
+   · 상단 바에 '설치' 알약 버튼(레이아웃 높이 변화 없음) — 데이터 영역을 가리지 않는다.
+   · iPhone Safari 는 하단 안내 카드(닫기 기억). */
 #pwa-install {
-  position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 900;
-  display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px;
-  border: 0; border-radius: 999px; background: #11151c; color: #fff;
-  font: inherit; font-size: 13.5px; font-weight: 700; letter-spacing: -0.01em;
-  box-shadow: 0 10px 26px rgba(17, 21, 28, .28); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px;
+  border: 1px solid var(--ink-200, #d8dde6); background: var(--ink-0, #fff);
+  color: var(--ink-700, #39414e); border-radius: 999px; font: inherit;
+  font-size: 12px; font-weight: 700; letter-spacing: -0.01em; cursor: pointer; flex: 0 0 auto;
 }
-#pwa-install:hover { background: #1f2937; }
-#pwa-install svg { width: 16px; height: 16px; flex: 0 0 auto; }
+#pwa-install:hover { border-color: var(--ink-300, #b9c3d2); color: var(--ink-900, #11151c); }
+#pwa-install svg { width: 14px; height: 14px; flex: 0 0 auto; }
 #pwa-install[hidden] { display: none !important; }
 
 #pwa-ios {
@@ -1713,9 +1714,6 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
 #pwa-ios .pwa-ios-x {
   border: 1px solid #e5e8ee; background: #fff; color: #4d5665; border-radius: 999px;
   font: inherit; font-size: 12px; font-weight: 700; padding: 4px 10px; cursor: pointer;
-}
-@media (max-width: 640px) {
-  #pwa-install { right: 12px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
 }
 </style>
 </head>
@@ -6083,10 +6081,13 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
 
-  /* ── 설치 버튼 ──────────────────────────────────────────────────── */
+  /* ── 설치 버튼: 상단 바(작성자 영역 옆) ─────────────────────────────
+     데이터 표를 가리지 않도록 고정(FAB) 대신 상단 바 안에 둔다. 로그인 후 셸이 그려질 때 마운트. */
   function mountButton() {
+    var tb = document.getElementById('topbar');
+    if (!tb) return null;                       /* 아직 게이트 화면 */
     var btn = document.getElementById('pwa-install');
-    if (btn) return btn;
+    if (btn && btn.parentNode) return btn;
     btn = document.createElement('button');
     btn.id = 'pwa-install';
     btn.type = 'button';
@@ -6107,19 +6108,24 @@ document.addEventListener('DOMContentLoaded', function () {
         });
       } catch (e) { /* 무시 */ }
     });
-    document.body.appendChild(btn);
+    var who = document.getElementById('who-bar');
+    if (who && who.parentNode === tb) who.after(btn);
+    else tb.appendChild(btn);
     return btn;
   }
 
   function showButton() {
-    if (standalone() || dismissedRecently()) return;
-    mountButton().hidden = false;
+    if (standalone() || dismissedRecently()) return false;
+    var b = mountButton();
+    if (!b) return false;
+    b.hidden = false;
+    return true;
   }
 
   window.addEventListener('beforeinstallprompt', function (e) {
     e.preventDefault();
     deferred = e;
-    showButton();
+    showButton();          /* 상단 바가 아직 없으면(로그인 전) 아래 옵저버가 잡아준다 */
   });
 
   window.addEventListener('appinstalled', function () {
@@ -6155,9 +6161,20 @@ document.addEventListener('DOMContentLoaded', function () {
     mountIOSHint().classList.add('on');
   }
 
+  /* 로그인 후 셸(#topbar)이 그려지는 시점에 설치 버튼을 붙인다 */
+  function watchShell() {
+    if (typeof MutationObserver !== 'function') return;
+    var mo = new MutationObserver(function () {
+      if (!deferred || document.getElementById('pwa-install')) return;
+      if (showButton()) mo.disconnect();
+    });
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+  }
+
   function init() {
     registerSW();
     showIOSHint();
+    watchShell();
     if (standalone()) {
       var b = document.getElementById('pwa-install');
       if (b) b.hidden = true;
