@@ -1814,6 +1814,31 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
   var UID_OF = {};   /* numeric id -> uuid (테이블별) */
   var SEQ = 900000;
 
+  /* 표시용 숫자 id — legacy_id 가 없는 행(사이트에서 새로 만든 행)은 uuid 에서 파생해
+     표 안에서 고유하게 만든다. 예전에는 SEQ 에 0 을 더한 상수만 썼기 때문에
+     한 표의 모든 새 행이 같은 id 를 갖고, 체크박스가 엉뚱한 행의 uuid 를 저장했다. */
+  var USED_IDS = {};
+  function derivedId(uuid) {
+    var hex = String(uuid == null ? '' : uuid).replace(/[^0-9a-fA-F]/g, '').slice(0, 10);
+    var n = hex ? parseInt(hex, 16) : 0;
+    if (!isFinite(n)) n = 0;
+    return (n % 300000000) + 300000000;          /* 300,000,000 ~ 599,999,999 */
+  }
+  function rowId(table, r) {
+    var used = USED_IDS[table] || (USED_IDS[table] = {});
+    var id = null;
+    if (r.legacy_id !== null && r.legacy_id !== undefined && r.legacy_id !== '') {
+      id = Number(r.legacy_id);
+      if (!isFinite(id)) id = null;
+    }
+    if (id === null || used[id]) {                /* 없거나 이미 쓰였으면 uuid 파생 + 충돌 시 +1 */
+      id = derivedId(r.id);
+      while (used[id]) id += 1;
+    }
+    used[id] = 1;
+    return id;
+  }
+
   function num(v) { return v == null ? null : Number(v); }
   function ds(v) { return v == null ? '' : String(v).slice(0, 10); }
   function todayISO() {
@@ -1871,7 +1896,7 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     }).sort(function (a, b) { return a.sort_order - b.sort_order; });
 
     MEM.logs = (d[2] || []).map(function (r) {
-      var id = r.legacy_id != null ? Number(r.legacy_id) : (SEQ + Math.random() * 0 | 0);
+      var id = rowId('company_logs', r);
       UID_OF['company_logs:' + id] = r.id;
       var cid = r.company_id && byId[0] ? null : null;
       return {
@@ -1883,7 +1908,7 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     });
 
     MEM.activities = (d[3] || []).map(function (r) {
-      var id = r.legacy_id != null ? Number(r.legacy_id) : (SEQ + Math.random() * 0 | 0);
+      var id = rowId('activities', r);
       UID_OF['activities:' + id] = r.id;
       return {
         id: id, uid: r.id,
@@ -1894,7 +1919,7 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     });
 
     MEM.todos = (d[4] || []).map(function (r) {
-      var id = r.legacy_id != null ? Number(r.legacy_id) : (SEQ + Math.random() * 0 | 0);
+      var id = rowId('todos', r);
       UID_OF['todos:' + id] = r.id;
       return {
         id: id, uid: r.id, todo_date: ds(r.todo_date), kind: r.kind || '미팅',
@@ -1903,13 +1928,13 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     });
 
     MEM.monthly = (d[5] || []).map(function (r) {
-      var id = r.legacy_id != null ? Number(r.legacy_id) : (SEQ + Math.random() * 0 | 0);
+      var id = rowId('monthly_issues', r);
       UID_OF['monthly_issues:' + id] = r.id;
       return { id: id, uid: r.id, month_key: r.month_key, title: r.title, done: !!r.done, ver: r.version };
     });
 
     MEM.resources = (d[6] || []).map(function (r) {
-      var id = r.legacy_id != null ? Number(r.legacy_id) : (SEQ + Math.random() * 0 | 0);
+      var id = rowId('resources', r);
       UID_OF['resources:' + id] = r.id;
       return {
         id: id, uid: r.id, category: r.category, title: r.title, body: r.body || '',
@@ -1918,7 +1943,7 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     }).sort(function (a, b) { return a.sort_order - b.sort_order; });
 
     MEM.files = (d[7] || []).map(function (r) {
-      var id = r.legacy_id != null ? Number(r.legacy_id) : (SEQ + Math.random() * 0 | 0);
+      var id = rowId('resource_files', r);
       UID_OF['resource_files:' + id] = r.id;
       return {
         id: id, uid: r.id, title: r.title, category: r.category, file_name: r.file_name,
@@ -1928,7 +1953,7 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     });
 
     MEM.weekly = (d[8] || []).map(function (r) {
-      var id = r.legacy_id != null ? Number(r.legacy_id) : (SEQ + Math.random() * 0 | 0);
+      var id = rowId('weekly_reports', r);
       return {
         id: id, uid: r.id, week_start: ds(r.week_start), week_end: ds(r.week_end),
         generated_at: r.generated_at, todo_total: r.todo_total, todo_done: r.todo_done,
@@ -1943,7 +1968,7 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     }).filter(function (g) { return g.company_id != null; });
 
     MEM.company_memos = (d[10] || []).map(function (r) {
-      var id = r.legacy_id != null ? Number(r.legacy_id) : (SEQ + Math.random() * 0 | 0);
+      var id = rowId('company_memos', r);
       UID_OF['company_memos:' + id] = r.id;
       return {
         id: id, uid: r.id, company_id: cidOf(r.company_id),
@@ -2012,6 +2037,7 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
       sel('members')
     ]).then(function (d) {
       UID_OF = {};
+      USED_IDS = {};
       buildSnapshot(d);
       loading = null;
       return MEM;
