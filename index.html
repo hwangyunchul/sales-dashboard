@@ -1655,6 +1655,11 @@ body.site-readonly #mentor-comment button { pointer-events: auto !important; }
 body.site-readonly #mentor-comment input,
 body.site-readonly #mentor-comment textarea { pointer-events: auto !important; }
 body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none; }
+
+/* ── 등급 5단계: S(최상급 강조) / W(가장 연한색) ───────────────────────── */
+.grade-badge.gr-s { background: #fff4e0; color: #8a4b00; border: 1px solid #f0b969; font-weight: 800; box-shadow: 0 0 0 2px rgba(240,185,105,.22); }
+.grade-badge.gr-w { background: #fcfcfd; color: #98a2b3; border: 1px solid #edf0f4; font-weight: 600; }
+.tbl-co .grade-badge.gr-s { width: 24px; height: 24px; }
 </style>
 </head>
 
@@ -1800,14 +1805,14 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
       UID_OF['todos:' + id] = r.id;
       return {
         id: id, uid: r.id, todo_date: ds(r.todo_date), kind: r.kind || '미팅',
-        title: r.title, done: !!r.done, author_login: authorOf(r.created_by)
+        title: r.title, done: !!r.done, author_login: authorOf(r.created_by), ver: r.version
       };
     });
 
     MEM.monthly = (d[5] || []).map(function (r) {
       var id = r.legacy_id != null ? Number(r.legacy_id) : (SEQ + Math.random() * 0 | 0);
       UID_OF['monthly_issues:' + id] = r.id;
-      return { id: id, uid: r.id, month_key: r.month_key, title: r.title, done: !!r.done };
+      return { id: id, uid: r.id, month_key: r.month_key, title: r.title, done: !!r.done, ver: r.version };
     });
 
     MEM.resources = (d[6] || []).map(function (r) {
@@ -1815,7 +1820,7 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
       UID_OF['resources:' + id] = r.id;
       return {
         id: id, uid: r.id, category: r.category, title: r.title, body: r.body || '',
-        sort_order: Number(r.sort_order) || 0
+        sort_order: Number(r.sort_order) || 0, ver: r.version
       };
     }).sort(function (a, b) { return a.sort_order - b.sort_order; });
 
@@ -2063,6 +2068,40 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     return (sb.auth.getSession && window.__uid) || window.__uid || null;
   }
 
+  function rpc(fn, args) {
+    return sb.rpc(fn, args).then(function (r) {
+      if (r.error) throw r.error;
+      var row = Array.isArray(r.data) ? r.data[0] : r.data;
+      if (!row) throw new Error('NOT_FOUND: 저장 결과를 받지 못했습니다');
+      return row;
+    });
+  }
+  function cById(id) {
+    var c = MEM.companies.filter(function (x) { return Number(x.id) === Number(id); })[0];
+    if (!c) throw new Error('NOT_FOUND: 업체를 찾을 수 없습니다');
+    return c;
+  }
+  function tById(table, id) {
+    var key = table === 'todos' ? 'todos' : table === 'resources' ? 'resources' : 'monthly';
+    var row = MEM[key].filter(function (x) { return Number(x.id) === Number(id); })[0];
+    if (!row) throw new Error('NOT_FOUND: 항목을 찾을 수 없습니다');
+    return row;
+  }
+  function patchOf(p) {
+    var patch = {
+      name: p.name, grade: p.grade || '',
+      region: p.region || null, region_dong: p.region_dong || null,
+      address: p.address || null,
+      ceo: p.ceo || null, phone: p.phone || null,
+      issues: splitIssues(p.issues), status: p.status || '신규',
+      memo: p.memo || null, db_source: p.db_source || null
+    };
+    if (p.expected_override !== undefined) {
+      patch.contract_amount = (p.expected_override === null || p.expected_override === '') ? '' : String(Math.round(Number(p.expected_override)));
+    }
+    return patch;
+  }
+
   var WRITE = {
     insert_company: function (p) {
       return sb.from('companies').insert({
@@ -2070,45 +2109,35 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
         address: p.address || null, ceo: p.ceo || null, phone: p.phone || null,
         issues: splitIssues(p.issues), status: p.status || '신규', memo: p.memo || null,
         db_source: p.db_source || null,
-        contract_amount: (p.expected_override === undefined || p.expected_override === null || p.expected_override === '') ? null : Number(p.expected_override),
-        created_by: window.__uid
-      }).select('id').then(must);
+        contract_amount: (p.expected_override === undefined || p.expected_override === null || p.expected_override === '') ? null : Number(p.expected_override)
+      }).select('id').then(function (r) { if (r.error) throw r.error; return r.data; });
     },
     update_company: function (p) {
-      var uid = companyUid(p.id);
-      return sb.from('companies').update({
-        name: p.name, grade: p.grade || null, region: p.region || null,
-        address: p.address || null, ceo: p.ceo || null, phone: p.phone || null,
-        issues: splitIssues(p.issues), status: p.status || '신규', memo: p.memo || null,
-        db_source: p.db_source || null,
-        contract_amount: (p.expected_override === undefined || p.expected_override === null || p.expected_override === '') ? null : Number(p.expected_override),
-        updated_by: window.__uid
-      }).eq('id', uid).then(must);
+      var c = cById(p.id);
+      return rpc('save_company', { p_id: c.uid, p_patch: patchOf(p), p_expected_version: Number(c.rev) || 1 });
     },
     set_company_amount: function (p) {
-      var uid = companyUid(p.id);
-      return sb.from('companies').update({
-        contract_amount: (p.expected_override === null || p.expected_override === undefined || p.expected_override === '') ? null : Number(p.expected_override),
-        updated_by: window.__uid
-      }).eq('id', uid).then(must);
+      var c = cById(p.id);
+      var amt = (p.expected_override === null || p.expected_override === undefined || p.expected_override === '') ? '' : String(Math.round(Number(p.expected_override)));
+      return rpc('save_company', { p_id: c.uid, p_patch: { contract_amount: amt }, p_expected_version: Number(c.rev) || 1 });
     },
     delete_company: function (p) {
-      return sb.from('companies').delete().eq('id', companyUid(p.id)).then(must);
+      return sb.from('companies').delete().eq('id', cById(p.id).uid).then(must);
     },
     insert_log: function (p) {
       return sb.from('company_logs').insert({
-        company_id: companyUid(p.company_id), log_date: ds(p.log_date) || todayISO(),
-        content: p.content, created_by: window.__uid
-      }).then(must);
+        company_id: cById(p.company_id).uid, log_date: ds(p.log_date) || todayISO(),
+        content: p.content
+      }).select('id').then(function (r) { if (r.error) throw r.error; return r.data; });
     },
     delete_log: function (p) {
       return sb.from('company_logs').delete().eq('id', uidFor('company_logs', p.id)).then(must);
     },
     insert_activity: function (p) {
       return sb.from('activities').insert({
-        company_id: companyUid(p.company_id), act_type: p.act_type,
-        act_date: ds(p.act_date) || todayISO(), content: p.content, created_by: window.__uid
-      }).then(must);
+        company_id: cById(p.company_id).uid, act_type: p.act_type,
+        act_date: ds(p.act_date) || todayISO(), content: p.content
+      }).select('id').then(function (r) { if (r.error) throw r.error; return r.data; });
     },
     delete_activity: function (p) {
       return sb.from('activities').delete().eq('id', uidFor('activities', p.id)).then(must);
@@ -2116,20 +2145,23 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     insert_todo: function (p) {
       return sb.from('todos').insert({
         todo_date: ds(p.todo_date) || todayISO(), kind: p.kind || '미팅',
-        title: p.title, done: false, created_by: window.__uid
-      }).then(must);
+        title: p.title, done: false
+      }).select('id').then(function (r) { if (r.error) throw r.error; return r.data; });
     },
     set_todo_done: function (p) {
-      return sb.from('todos').update({ done: !!p.done }).eq('id', uidFor('todos', p.id)).then(must);
+      var t = tById('todos', p.id);
+      return rpc('save_todo', { p_id: t.uid, p_patch: { done: !!p.done }, p_expected_version: Number(t.ver) || 1 });
     },
     delete_todo: function (p) {
       return sb.from('todos').delete().eq('id', uidFor('todos', p.id)).then(must);
     },
     insert_monthly_issue: function (p) {
-      return sb.from('monthly_issues').insert({ month_key: p.month_key, title: p.title, done: false }).then(must);
+      return sb.from('monthly_issues').insert({ month_key: p.month_key, title: p.title, done: false })
+        .select('id').then(function (r) { if (r.error) throw r.error; return r.data; });
     },
     set_monthly_issue_done: function (p) {
-      return sb.from('monthly_issues').update({ done: !!p.done }).eq('id', uidFor('monthly_issues', p.id)).then(must);
+      var m = tById('monthly', p.id);
+      return rpc('save_monthly_issue', { p_id: m.uid, p_patch: { done: !!p.done }, p_expected_version: Number(m.ver) || 1 });
     },
     delete_monthly_issue: function (p) {
       return sb.from('monthly_issues').delete().eq('id', uidFor('monthly_issues', p.id)).then(must);
@@ -2137,28 +2169,30 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     insert_resource: function (p) {
       return sb.from('resources').insert({
         category: p.category || null, title: p.title, body: p.body || '',
-        sort_order: Number(p.sort_order) || 0, created_by: window.__uid
-      }).then(must);
+        sort_order: Number(p.sort_order) || 0
+      }).select('id').then(function (r) { if (r.error) throw r.error; return r.data; });
     },
     update_resource: function (p) {
-      return sb.from('resources').update({
-        category: p.category || null, title: p.title, body: p.body || '',
-        sort_order: Number(p.sort_order) || 0, updated_by: window.__uid, updated_at: new Date().toISOString()
-      }).eq('id', uidFor('resources', p.id)).then(must);
+      var x = tById('resources', p.id);
+      return rpc('save_resource', {
+        p_id: x.uid,
+        p_patch: { category: p.category || null, title: p.title, body: p.body || '', sort_order: Number(p.sort_order) || 0 },
+        p_expected_version: Number(x.ver) || 1
+      });
     },
     delete_resource: function (p) {
       return sb.from('resources').delete().eq('id', uidFor('resources', p.id)).then(must);
     },
-    insert_company_memo: function (p) { throw new Error('메모는 앱에서 등록합니다'); },
-    delete_company_memo: function (p) { throw new Error('메모는 앱에서 삭제합니다'); },
-    insert_resource_file: function () { throw new Error('파일 첨부는 아직 사이트에서 지원하지 않습니다'); },
-    update_resource_file: function () { throw new Error('파일 첨부는 아직 사이트에서 지원하지 않습니다'); },
-    delete_resource_file: function () { throw new Error('파일 첨부는 아직 사이트에서 지원하지 않습니다'); },
-    insert_user: function () { throw new Error('작성자 관리는 관리자만 할 수 있습니다'); },
-    update_user: function () { throw new Error('작성자 관리는 관리자만 할 수 있습니다'); },
-    delete_user: function () { throw new Error('작성자 관리는 관리자만 할 수 있습니다'); },
+    insert_company_memo: function () { throw new Error('NOT_SUPPORTED: 메모는 앱에서 등록합니다'); },
+    delete_company_memo: function () { throw new Error('NOT_SUPPORTED: 메모는 앱에서 삭제합니다'); },
+    insert_resource_file: function () { throw new Error('NOT_SUPPORTED: 파일 첨부는 아직 사이트에서 지원하지 않습니다'); },
+    update_resource_file: function () { throw new Error('NOT_SUPPORTED: 파일 첨부는 아직 사이트에서 지원하지 않습니다'); },
+    delete_resource_file: function () { throw new Error('NOT_SUPPORTED: 파일 첨부는 아직 사이트에서 지원하지 않습니다'); },
+    insert_user: function () { throw new Error('NOT_SUPPORTED: 작성자 관리는 관리자만 할 수 있습니다'); },
+    update_user: function () { throw new Error('NOT_SUPPORTED: 작성자 관리는 관리자만 할 수 있습니다'); },
+    delete_user: function () { throw new Error('NOT_SUPPORTED: 작성자 관리는 관리자만 할 수 있습니다'); },
     make_weekly_report: function () { return Promise.resolve({ data: [] }); },
-    resolve_sync_conflict: function () { throw new Error('동기화 충돌 기능은 종료되었습니다'); }
+    resolve_sync_conflict: function () { throw new Error('NOT_SUPPORTED: 동기화 충돌 기능은 종료되었습니다'); }
   };
 
   var WRITE_NEEDS_EDIT = {
@@ -2183,7 +2217,8 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
       return Promise.resolve()
         .then(function () { return WRITE[name](p); })
         .then(function () { return loadSnap(); })
-        .then(function () { return ok([]); });
+        .then(function () { return ok([]); })
+        .catch(function (e) { notifyError(e); throw e; });
     }
 
     return loadSnap().then(function () {
@@ -2239,8 +2274,87 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
         default:
           return ok([]);
       }
-    });
+    }).catch(function (e) { notifyError(e); throw e; });
   }
+
+  /* ---------------------------------------------------------------- 화면 알림(토스트·오류 배지) */
+  var HINTS = {
+    NOT_EDITOR: '로그인한 계정이 members 표에 editor/active 로 없습니다 → 06_seed_roles.sql 을 다시 실행하세요.',
+    VERSION_CONFLICT: '다른 창이나 다른 기기에서 먼저 저장했습니다 → 새로고침 후 다시 시도하세요.',
+    VERSION_REQUIRED: '저장이 save_* 함수를 거치지 않았습니다 → Ctrl+Shift+R 로 새로고침하세요.',
+    NOT_FOUND: '이미 삭제되었거나 볼 수 없는 항목입니다 → 새로고침하세요.',
+    NOT_COMMENTER: '이 계정은 댓글 권한이 없습니다.',
+    NOT_SUPPORTED: '이 화면에서는 지원하지 않는 기능입니다.',
+    EMPTY_COMMENT: '내용을 입력하세요.',
+    '42501': '권한이 없습니다(RLS). 계정 역할을 확인하세요.'
+  };
+
+  function toast(msg, tone) {
+    var box = document.getElementById('app-toast');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'app-toast';
+      box.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:28px;z-index:100000;' +
+        'display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none';
+      document.body.appendChild(box);
+    }
+    var t = document.createElement('div');
+    var bg = tone === 'danger' ? '#b42318' : tone === 'warn' ? '#b54708' : '#11151c';
+    t.style.cssText = 'max-width:520px;padding:11px 16px;border-radius:10px;background:' + bg + ';color:#fff;' +
+      'font-size:13px;line-height:1.5;box-shadow:0 8px 24px rgba(16,24,40,.18);font-family:inherit';
+    t.textContent = msg;
+    box.appendChild(t);
+    setTimeout(function () { t.style.transition = 'opacity .3s'; t.style.opacity = '0'; }, 3200);
+    setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 3600);
+  }
+  window.gsDash = window.gsDash || {};
+  window.gsDash.toast = function (msg, opt) { toast(msg, (opt && opt.tone) || 'success'); };
+
+  function errInfo(e) {
+    var raw = '';
+    if (e) raw = String(e.message || e.error_description || e.details || e.hint || e);
+    var m = /^([A-Z][A-Z0-9_]{3,}):\s*([\s\S]*)$/.exec(raw);
+    var code = (m && m[1]) || (e && e.code) || '';
+    if (!m && code === '42501') code = '42501';
+    var msg = m ? m[2] : raw;
+    if (!code && /permission denied/i.test(raw)) code = '42501';
+    if (!code && /row-level security/i.test(raw)) code = '42501';
+    return { code: code || 'ERROR', msg: msg || '알 수 없는 오류', hint: HINTS[code] || '' };
+  }
+
+  function showErrorBadge(info) {
+    var old = document.getElementById('app-error-badge');
+    if (old) old.remove();
+    var d = document.createElement('div');
+    d.id = 'app-error-badge';
+    d.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:100001;max-width:420px;' +
+      'background:#fff;border:1px solid #fda29b;border-left:5px solid #b42318;border-radius:12px;' +
+      'box-shadow:0 12px 32px rgba(16,24,40,.18);padding:14px 16px;font-family:inherit';
+    d.innerHTML = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">'
+      + '<span style="font-size:11px;font-weight:800;letter-spacing:.04em;color:#b42318;background:#fef3f2;'
+      + 'border:1px solid #fecdca;border-radius:6px;padding:2px 7px">' + info.code + '</span>'
+      + '<span style="font-size:13px;font-weight:700;color:#11151c">저장하지 못했습니다</span></div>'
+      + '<div style="font-size:12.5px;color:#4d5665;line-height:1.55">' + info.msg + '</div>'
+      + (info.hint ? '<div style="font-size:12px;color:#b54708;background:#fffaeb;border:1px solid #fedf89;'
+        + 'border-radius:8px;padding:8px 10px;margin-top:8px;line-height:1.5">' + info.hint + '</div>' : '')
+      + '<div style="display:flex;gap:8px;margin-top:10px">'
+      + '<button id="eb-reload" style="font:inherit;font-size:12px;font-weight:700;padding:6px 12px;border-radius:8px;'
+      + 'border:1px solid #dbe1e9;background:#fff;cursor:pointer">새로고침</button>'
+      + '<button id="eb-close" style="font:inherit;font-size:12px;padding:6px 12px;border-radius:8px;border:0;'
+      + 'background:#f1f4f8;cursor:pointer">닫기</button></div>';
+    document.body.appendChild(d);
+    d.querySelector('#eb-reload').onclick = function () { location.reload(); };
+    d.querySelector('#eb-close').onclick = function () { d.remove(); };
+  }
+
+  function notifyError(e) {
+    var info = errInfo(e);
+    console.error('[storage]', info.code, info.msg, e);
+    showErrorBadge(info);
+    toast(info.code === '42501' || info.code === 'NOT_EDITOR' ? '저장 권한이 없습니다' : '저장하지 못했습니다', 'danger');
+    return info;
+  }
+  window.__notifyError = notifyError;
 
   window.agentdb = {
     executeQuery: executeQuery,
@@ -2439,8 +2553,8 @@ window.App = window.App || {};
       { key: '2027-04', label: '2027년 4월', short: '4월' }
     ],
     DB_SOURCES: ['본사섭외', '개척', 'DM'],
-    GRADES: ['A', 'B', 'C'],
-    GRADE_CLASS: { A: 'gr-a', B: 'gr-b', C: 'gr-c' },
+    GRADES: ['S', 'A', 'B', 'C', 'W'],
+    GRADE_CLASS: { S: 'gr-s', A: 'gr-a', B: 'gr-b', C: 'gr-c', W: 'gr-w' },
     DB_CLASS: { '본사섭외': 'db-hq', '개척': 'db-pioneer', 'DM': 'db-dm' },
     CAT_ORDER: ['인증', '자금조달', '세금이슈', '가업승계', '경영자문', '미분류'],
     CAT_COLOR: {
@@ -2881,7 +2995,7 @@ window.App = window.App || {};
 
   /* ---------------- sort & filter helpers (both companies tables) ---------------- */
   A.STATUS_ORDER = { '신규': 0, '진행중': 1, '계약완료': 2, '보류': 3 };
-  A.GRADE_ORDER = { A: 0, B: 1, C: 2 };
+  A.GRADE_ORDER = { S: 0, A: 1, B: 2, C: 3, W: 4 };
 
   A.cycleSort = function (st, col) {
     if (!st) return;
@@ -2931,7 +3045,8 @@ window.App = window.App || {};
   };
 
   A.gradeCounts = function (companies) {
-    var m = { A: 0, B: 0, C: 0 };
+    var m = {};
+    A.C.GRADES.forEach(function (g) { m[g] = 0; });
     (companies || []).forEach(function (c) { if (m[c.grade] != null) m[c.grade]++; });
     return m;
   };
@@ -4619,7 +4734,8 @@ window.App = window.App || {};
     var statuses = '<option value="">상태 전체</option>' + A.options(A.C.STATUSES, f.status);
     var dbs = '<option value="">DB 전체</option>' + A.options(A.C.DB_SOURCES, f.db);
     var grades = '<option value="">등급 전체</option>' + A.options(A.C.GRADES, f.grade);
-    var gcount = { A: 0, B: 0, C: 0 };
+    var gcount = {};
+    A.C.GRADES.forEach(function (g) { gcount[g] = 0; });
     A.state.companies.forEach(function (c) { if (gcount[c.grade] != null) gcount[c.grade]++; });
 
     body.innerHTML = '<section class="card">'
@@ -4627,9 +4743,9 @@ window.App = window.App || {};
       + '<div><div class="card-title">관리기업 리스트 <span class="count-pill" id="co-count">' + A.state.companies.length + '</span>'
       + '<span class="shown-pill" id="co-shown">표시 ' + A.filteredCompanies().length + '/' + A.state.companies.length + '</span></div>'
       + '<div class="card-sub co-gsum">전체 <b id="co-total">' + A.state.companies.length + '</b>곳 · '
-      + '<button type="button" class="gsum' + ((A.state.coFilter.grades || []).indexOf('A') >= 0 ? ' on' : '') + '" data-grade-sum="A">등급 A <b>' + gcount.A + '</b>곳</button>'
-      + '<button type="button" class="gsum' + ((A.state.coFilter.grades || []).indexOf('B') >= 0 ? ' on' : '') + '" data-grade-sum="B">등급 B <b>' + gcount.B + '</b>곳</button>'
-      + '<button type="button" class="gsum' + ((A.state.coFilter.grades || []).indexOf('C') >= 0 ? ' on' : '') + '" data-grade-sum="C">등급 C <b>' + gcount.C + '</b>곳</button>'
+      + A.C.GRADES.map(function (g) {
+        return '<button type="button" class="gsum' + ((A.state.coFilter.grades || []).indexOf(g) >= 0 ? ' on' : '') + '" data-grade-sum="' + g + '">등급 ' + g + ' <b>' + (gcount[g] || 0) + '</b>곳</button>';
+      }).join('')
       + '</div></div>'
       + '<div class="card-actions">'
       + '<button class="btn btn-ghost" data-import-json>↑ JSON 가져오기</button>'
