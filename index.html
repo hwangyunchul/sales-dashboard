@@ -1948,6 +1948,7 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
       return {
         id: id, uid: r.id, title: r.title, category: r.category, file_name: r.file_name,
         mime_type: r.mime_type, file_size: r.file_size, note: r.note,
+        storage_path: r.storage_path || null,
         sort_order: Number(r.sort_order) || 0, created_at: r.created_at
       };
     });
@@ -2168,6 +2169,98 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     };
   }
 
+  /* ---------------------------------------------------------------- 자료 파일(스토리지) */
+  var BUCKET = 'resource-files';
+  var MAX_UPLOAD = 4 * 1024 * 1024;   /* 파일당 4MB */
+  var OK_EXT = {
+    pdf: 1, png: 1, jpg: 1, jpeg: 1, gif: 1, webp: 1,
+    txt: 1, csv: 1, md: 1, doc: 1, docx: 1, xls: 1, xlsx: 1,
+    ppt: 1, pptx: 1, hwp: 1, hwpx: 1
+  };
+  var MIME_OF_EXT = {
+    pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+    gif: 'image/gif', webp: 'image/webp', txt: 'text/plain', csv: 'text/csv',
+    md: 'text/markdown', doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xls: 'application/vnd.ms-excel',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ppt: 'application/vnd.ms-powerpoint',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    hwp: 'application/x-hwp', hwpx: 'application/vnd.hancom.hwpx'
+  };
+
+  function fileExt(name) {
+    var m = /\.([A-Za-z0-9]+)$/.exec(String(name || ''));
+    return m ? m[1].toLowerCase() : '';
+  }
+  function mbText(bytes) {
+    var mb = Number(bytes) / 1024 / 1024;
+    return (Math.round(mb * 10) / 10) + 'MB';
+  }
+  function storagePathFor(name) {
+    var d = new Date();
+    var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    var rnd = (window.crypto && window.crypto.randomUUID)
+      ? window.crypto.randomUUID()
+      : (Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+    return 'files/' + d.getFullYear() + '/' + p2(d.getMonth() + 1) + '/' + rnd + '.' + (fileExt(name) || 'bin');
+  }
+  function pathUrl(path) {
+    return CFG.url + '/storage/v1/object/' + BUCKET + '/' +
+      String(path).split('/').map(encodeURIComponent).join('/');
+  }
+  /* 업로드: XHR 로 실제 전송 진행률(onProgress 0~100)을 받는다 */
+  function putObject(path, file, mime, onProgress) {
+    return sb.auth.getSession().then(function (res) {
+      var sess = res && res.data && res.data.session;
+      if (!sess || !sess.access_token) {
+        throw new Error('NOT_AUTHED: 로그인 세션이 없습니다. 새로고침 후 다시 로그인하세요.');
+      }
+      return new Promise(function (resolve, reject) {
+        var xhr = new XMLHttpRequest();
+        xhr.open('POST', pathUrl(path), true);
+        xhr.setRequestHeader('authorization', 'Bearer ' + sess.access_token);
+        xhr.setRequestHeader('apikey', CFG.key);
+        xhr.setRequestHeader('x-upsert', 'false');
+        xhr.setRequestHeader('cache-control', '3600');
+        xhr.setRequestHeader('content-type', mime || 'application/octet-stream');
+        xhr.upload.onprogress = function (ev) {
+          if (!ev.lengthComputable || !onProgress) return;
+          try { onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100))); } catch (e) {}
+        };
+        xhr.onload = function () {
+          if (xhr.status >= 200 && xhr.status < 300) { resolve(true); return; }
+          var msg = '';
+          try { msg = JSON.parse(xhr.responseText).message || ''; } catch (e1) {}
+          if (xhr.status === 413) { reject(new Error('FILE_TOO_LARGE: 파일이 4MB를 넘습니다.')); return; }
+          if (xhr.status === 403 || xhr.status === 401) {
+            reject(new Error('STORAGE_FORBIDDEN: 업로드 권한이 없습니다(' + xhr.status + ')' + (msg ? ' — ' + msg : '')));
+            return;
+          }
+          if (xhr.status === 404) {
+            reject(new Error('BUCKET_MISSING: 스토리지 버킷(resource-files)이 없습니다. 대시보드 Storage 에서 버킷을 만들고 14_storage.sql 을 실행하세요.'));
+            return;
+          }
+          if (xhr.status === 409) {
+            reject(new Error('UPLOAD_FAILED: 같은 이름의 파일이 이미 있습니다. 잠시 후 다시 시도하세요.'));
+            return;
+          }
+          reject(new Error('UPLOAD_FAILED: 업로드하지 못했습니다(' + xhr.status + ')' + (msg ? ' — ' + msg : '')));
+        };
+        xhr.onerror = function () { reject(new Error('UPLOAD_FAILED: 네트워크 오류로 업로드하지 못했습니다.')); };
+        xhr.send(file);
+      });
+    });
+  }
+  function signPath(path) {
+    if (!path) return Promise.reject(new Error('NOT_FOUND: 파일 경로가 없습니다'));
+    return sb.storage.from(BUCKET).createSignedUrl(path, 300).then(function (r) {
+      if (r.error) throw r.error;
+      if (!r.data || !r.data.signedUrl) throw new Error('NOT_FOUND: 자료 주소를 받지 못했습니다');
+      return r.data.signedUrl;
+    });
+  }
+
   /* ---------------------------------------------------------------- 쓰기 */
   function uidFor(table, id) { return UID_OF[table + ':' + Number(id)]; }
   function must(res) {
@@ -2304,9 +2397,55 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     },
     insert_company_memo: function () { throw new Error('NOT_SUPPORTED: 메모는 앱에서 등록합니다'); },
     delete_company_memo: function () { throw new Error('NOT_SUPPORTED: 메모는 앱에서 삭제합니다'); },
-    insert_resource_file: function () { throw new Error('NOT_SUPPORTED: 파일 첨부는 아직 사이트에서 지원하지 않습니다'); },
-    update_resource_file: function () { throw new Error('NOT_SUPPORTED: 파일 첨부는 아직 사이트에서 지원하지 않습니다'); },
-    delete_resource_file: function () { throw new Error('NOT_SUPPORTED: 파일 첨부는 아직 사이트에서 지원하지 않습니다'); },
+    insert_resource_file: function (p) {
+      var file = p.file;
+      if (!file || !file.size) throw new Error('FILE_MISSING: 파일을 선택하세요.');
+      var ext = fileExt(file.name);
+      if (!OK_EXT[ext]) {
+        throw new Error('FILE_TYPE: 지원하지 않는 파일 형식(.' + (ext || '?') + ')입니다. PDF · 이미지 · 엑셀 · PPT · 한글 · 텍스트만 올릴 수 있습니다.');
+      }
+      if (Number(file.size) > MAX_UPLOAD) {
+        throw new Error('FILE_TOO_LARGE: 파일당 4MB까지 올릴 수 있습니다(이 파일 ' + mbText(file.size) + ').');
+      }
+      var path = storagePathFor(file.name);
+      var mime = file.type || MIME_OF_EXT[ext] || 'application/octet-stream';
+      var onProgress = typeof p.onProgress === 'function' ? p.onProgress : null;
+      return putObject(path, file, mime, onProgress).then(function () {
+        return sb.from('resource_files').insert({
+          title: String(p.title || file.name.replace(/\.[^.]+$/, '') || file.name).slice(0, 120),
+          category: p.category || '자료',
+          file_name: file.name,
+          mime_type: mime,
+          file_size: file.size,
+          storage_path: path,
+          note: p.note || null
+        }).select('id').then(function (r) {
+          if (r.error) {
+            /* 행 생성 실패 → 올린 객체를 남기지 않는다 */
+            try { sb.storage.from(BUCKET).remove([path]).catch(function () {}); } catch (e) {}
+            throw r.error;
+          }
+          return r.data;
+        });
+      }).then(function (d) {
+        if (onProgress) { try { onProgress(100); } catch (e) {} }
+        return d;
+      });
+    },
+    update_resource_file: function (p) {
+      return sb.from('resource_files').update({
+        title: p.title, category: p.category || '자료', note: p.note || null
+      }).eq('id', uidFor('resource_files', p.id)).then(must);
+    },
+    delete_resource_file: function (p) {
+      var f = MEM.files.filter(function (x) { return Number(x.id) === Number(p.id); })[0];
+      var drop = (f && f.storage_path)
+        ? sb.storage.from(BUCKET).remove([f.storage_path]).catch(function () {})
+        : Promise.resolve(null);
+      return Promise.resolve(drop).then(function () {
+        return sb.from('resource_files').delete().eq('id', uidFor('resource_files', p.id)).then(must);
+      });
+    },
     insert_user: function () { throw new Error('NOT_SUPPORTED: 작성자 관리는 관리자만 할 수 있습니다'); },
     update_user: function () { throw new Error('NOT_SUPPORTED: 작성자 관리는 관리자만 할 수 있습니다'); },
     delete_user: function () { throw new Error('NOT_SUPPORTED: 작성자 관리는 관리자만 할 수 있습니다'); },
@@ -2385,8 +2524,16 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
           return ok(MEM.resources.slice().sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0); }));
         case 'load_resource_files':
           return ok(MEM.files.slice().sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); }));
-        case 'get_resource_file':
-          return ok(MEM.files.filter(function (f) { return Number(f.id) === Number(p.id); }));
+        case 'get_resource_file': {
+          var one = MEM.files.filter(function (f) { return Number(f.id) === Number(p.id); })[0];
+          if (!one) return ok([]);
+          return signPath(one.storage_path).then(function (url) {
+            var row = {};
+            Object.keys(one).forEach(function (k) { row[k] = one[k]; });
+            row.signed_url = url;
+            return ok([row]);
+          });
+        }
         case 'load_sync_conflicts': return ok([]);
         case 'load_comments':
           return ok((MEM.comments || []).slice().sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); }).slice(0, 30));
@@ -2404,6 +2551,13 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     NOT_FOUND: '이미 삭제되었거나 볼 수 없는 항목입니다 → 새로고침하세요.',
     NOT_COMMENTER: '이 계정은 댓글 권한이 없습니다.',
     NOT_SUPPORTED: '이 화면에서는 지원하지 않는 기능입니다.',
+    FILE_TOO_LARGE: '파일은 한 개당 4MB까지 올릴 수 있습니다. 용량을 줄이거나 나눠서 올려주세요.',
+    FILE_TYPE: 'PDF · 이미지 · 엑셀 · PPT · 한글 · 텍스트 파일만 올릴 수 있습니다.',
+    FILE_MISSING: '올릴 파일을 선택하지 못했습니다. 다시 선택해 주세요.',
+    BUCKET_MISSING: '스토리지 버킷(resource-files)이 아직 없습니다. 대시보드 Storage 에서 Private 버킷을 만들고 14_storage.sql 을 실행하세요.',
+    STORAGE_FORBIDDEN: '이 계정에는 업로드 권한이 없습니다(편집자만 업로드).',
+    UPLOAD_FAILED: '업로드가 중간에 끊겼습니다. 잠시 후 다시 시도해 주세요.',
+    NOT_AUTHED: '로그인 세션이 만료되었습니다. 새로고침 후 다시 로그인하세요.',
     EMPTY_COMMENT: '내용을 입력하세요.',
     '42501': '권한이 없습니다(RLS). 계정 역할을 확인하세요.'
   };
@@ -3485,7 +3639,7 @@ window.App = window.App || {};
     var isPdf = mime === 'application/pdf' || ext === 'pdf';
     var isText = /^(text\/|application\/(json|xml))/.test(mime) || ['txt', 'csv', 'md'].indexOf(ext) >= 0;
     var blob = null;
-    try { blob = A.dataUrlToBlob(file.data_url); } catch (e) { blob = null; }
+    try { blob = await A.fetchSigned(file.signed_url); } catch (e) { blob = null; }
 
     var bodyHtml = '';
     if (blob && isImg) {
@@ -3524,9 +3678,10 @@ window.App = window.App || {};
     var foot = box.querySelector('.modal-foot');
     foot.innerHTML = '<button class="btn" data-close>닫기</button>'
       + '<button class="btn btn-primary" id="rf-download">다운로드</button>';
-    foot.querySelector('#rf-download').onclick = function () {
+    foot.querySelector('#rf-download').onclick = async function () {
       try {
-        A.saveBlob(blob || A.dataUrlToBlob(file.data_url), file.file_name || 'download');
+        var b = blob || await A.fetchSigned(file.signed_url);
+        A.saveBlob(b, file.file_name || 'download');
         A.toast('다운로드를 시작했습니다');
       } catch (e) {
         A.toast('다운로드하지 못했습니다', 'danger');
@@ -3837,6 +3992,14 @@ window.App = window.App || {};
   };
 })();
 
+
+  /* 자료 파일: 서명 URL → Blob */
+  window.App.fetchSigned = async function (url) {
+    if (!url) throw new Error('자료 주소를 받지 못했습니다');
+    var r = await fetch(url);
+    if (!r.ok) throw new Error('자료를 내려받지 못했습니다 (' + r.status + ')');
+    return await r.blob();
+  };
 </script>
 <script>
 /* =========================================================
@@ -5581,7 +5744,8 @@ window.App = window.App || {};
       var res = await A.q('get_resource_file', { id: id });
       var f = res.rows && res.rows[0];
       if (!f) { A.toast('자료를 찾을 수 없습니다', 'danger'); return; }
-      A.saveBlob(A.dataUrlToBlob(f.data_url), f.file_name || 'download');
+      var blob = await A.fetchSigned(f.signed_url);
+      A.saveBlob(blob, f.file_name || 'download');
       A.toast('다운로드를 시작했습니다');
     } catch (err) {
       console.error('[download]', err);
@@ -5595,33 +5759,30 @@ window.App = window.App || {};
     var statusEl = document.getElementById('up-status');
     if (statusEl) { statusEl.hidden = false; statusEl.innerHTML = ''; }
     var ok = 0;
-    var skipped = 0;
+    var failed = 0;
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
-      if (f.size > MAX_FILE) { skipped++; continue; }
       var row = document.createElement('div');
       row.className = 'up-item';
       row.innerHTML = '<span class="up-name">' + A.esc(f.name) + '</span>'
         + '<span class="up-pct">0%</span>'
         + '<span class="up-bar"><i></i></span>';
       if (statusEl) statusEl.appendChild(row);
+      var paint = (function (el) {
+        return function (pct) {
+          var pc = el.querySelector('.up-pct');
+          var bar = el.querySelector('.up-bar i');
+          if (pc) pc.textContent = pct + '%';
+          if (bar) bar.style.width = pct + '%';
+        };
+      })(row);
       try {
-        var dataUrl = await readAsDataUrl(f, function (p) {
-          var pc = row.querySelector('.up-pct');
-          var bar = row.querySelector('.up-bar i');
-          if (pc) pc.textContent = p + '%';
-          if (bar) bar.style.width = p + '%';
-        });
-        var pc2 = row.querySelector('.up-pct');
-        if (pc2) pc2.textContent = '저장 중…';
         await A.q('insert_resource_file', {
+          file: f,
           title: (f.name.replace(/\.[^.]+$/, '') || f.name).slice(0, 120),
           category: cat,
-          file_name: f.name,
-          mime_type: f.type || A.guessMime(f.name),
-          file_size: f.size,
-          data_url: dataUrl,
-          note: null
+          note: null,
+          onProgress: paint
         });
         row.className = 'up-item done';
         var pc3 = row.querySelector('.up-pct');
@@ -5629,17 +5790,18 @@ window.App = window.App || {};
         ok++;
       } catch (err) {
         console.error('[upload]', err);
+        failed++;
         row.className = 'up-item fail';
         var pc4 = row.querySelector('.up-pct');
         if (pc4) pc4.textContent = '실패';
-        A.toast(f.name + ' — 올리지 못했습니다. 파일 크기를 줄이거나 잠시 후 다시 시도해 주세요', 'danger');
+        var why = String((err && err.message) || '').replace(/^[A-Z][A-Z0-9_]{3,}:\s*/, '');
+        A.toast(f.name + ' — ' + (why || '올리지 못했습니다'), 'danger');
       }
     }
-    if (skipped) A.toast(skipped + '개 파일이 4MB를 넘어 건너뛰었습니다', 'warn');
     if (ok) {
       A.toast(ok + '개 자료를 올렸습니다');
       await A.refresh();
-    } else if (!skipped) {
+    } else if (!failed) {
       A.toast('자료를 올리지 못했습니다', 'danger');
     }
   }
