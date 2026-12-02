@@ -5502,19 +5502,7 @@ window.App = window.App || {};
       + '<div class="file-list">' + fileRows + '</div>'
       + '</div></section>';
 
-    html += '<section class="card">'
-      + '<div class="card-head"><div>'
-      + '<div class="card-title">이슈별 계약 예상금액</div>'
-      + '<div class="card-sub">업체에 이슈를 여러 개 선택하면 건별 금액이 자동으로 합산됩니다</div>'
-      + '</div><span class="count-pill">' + issues.length + '종</span></div>'
-      + '<div class="table-wrap"><table class="tbl issue-tbl">'
-      + '<thead><tr><th>카테고리</th><th>이슈 항목</th><th class="r">건당 예상금액</th></tr></thead>'
-      + '<tbody>' + issueRows + '</tbody>'
-      + '</table></div>'
-      + '<div class="card-body" style="border-top:1px solid var(--ink-100);padding-top:12px">'
-      + '<p class="muted" style="line-height:1.7">예) 특허(200만) + 대환(100만) + 정관(50만)을 선택하면 예상 계약금액 <b>350만원</b>으로 합산됩니다. '
-      + '합산 금액은 업체리스트·진행리스트·목표 게이지에 그대로 반영됩니다.</p>'
-      + '</div></section>';
+
 
     html += '<section class="card">'
       + '<div class="card-head"><div>'
@@ -5556,6 +5544,19 @@ window.App = window.App || {};
           + '</article>';
       }).join('')
       + '</div></div></section>';
+
+    html += '<section class="card">'
+      + '<div class="card-head"><div>'
+      + '<div class="card-title">이슈별 계약 예상금액</div>'
+      + '<div class="card-sub">이슈는 분류·필터·통계용 태그입니다 · 계약금액은 업체 상세에서 직접 입력합니다</div>'
+      + '</div><span class="count-pill">' + issues.length + '종</span></div>'
+      + '<div class="table-wrap"><table class="tbl issue-tbl">'
+      + '<thead><tr><th>카테고리</th><th>이슈 항목</th><th class="r">건당 예상금액</th></tr></thead>'
+      + '<tbody>' + issueRows + '</tbody>'
+      + '</table></div>'
+      + '<div class="card-body" style="border-top:1px solid var(--ink-100);padding-top:12px">'
+      + '<p class="muted" style="line-height:1.7">표의 금액은 이슈별 참고 단가입니다. 실제 계약금액은 업체 상세에서 직접 입력하며, 이슈를 선택해도 자동으로 합산되거나 다른 화면에 반영되지 않습니다.</p>'
+      + '</div></section>';
 
     body.innerHTML = html;
     bindResources(body);
