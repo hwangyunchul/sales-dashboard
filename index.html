@@ -1748,6 +1748,51 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
   .split-3 > .split-col:nth-child(3) { grid-column: auto; }
 }
 
+/* ---------- 업체 상세: 관련자료(재무제표 · 크레탑 · 기타) ---------- */
+.cf-title { margin-top: 18px; }
+.cf-form { margin-bottom: 8px; }
+.cf-form .cf-file { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.cf-form .cf-pick { flex: none; padding: 6px 12px; font-size: 12px; cursor: pointer; }
+.cf-limit { flex: 1 1 100%; font-size: 11px; color: var(--ink-500); margin-top: -1px; }
+.cf-status { flex: 1 1 100%; font-size: 11.5px; color: var(--ink-600); }
+
+.cf-list { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 6px; }
+.cf-item {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 7px 10px; border: 1px solid var(--ink-100); border-radius: var(--r-sm);
+  background: var(--ink-0);
+}
+.cf-item .cf-cat {
+  flex: none; font-size: 10.5px; font-weight: 800; letter-spacing: .01em;
+  padding: 2px 8px; border-radius: var(--r-pill);
+  background: var(--brand-50); color: var(--brand-700);
+}
+.cf-item .cf-name {
+  flex: 1 1 160px; min-width: 120px; font-size: 12.5px; font-weight: 600; color: var(--ink-800);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cf-item .cf-meta { flex: none; font-size: 11px; color: var(--ink-500); font-variant-numeric: tabular-nums; }
+.cf-item .btn { flex: none; padding: 4px 9px; font-size: 11.5px; }
+.cf-list .day-empty { padding: 10px 2px; }
+
+.cf-pdf { width: 100%; height: min(68vh, 620px); border: 0; border-radius: var(--r-sm); background: var(--ink-0); }
+.cf-view img { display: block; max-width: 100%; max-height: 68vh; margin: 0 auto; border-radius: var(--r-sm); }
+.cf-text {
+  max-height: 60vh; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  margin: 0; padding: 12px; border-radius: var(--r-sm); background: var(--ink-25);
+  font-size: 12.5px; line-height: 1.6;
+}
+.cf-fallback { padding: 22px 6px; text-align: center; font-size: 13px; color: var(--ink-600); line-height: 1.7; }
+
+@media (max-width: 640px) {
+  .cf-item .cf-name { flex-basis: 100%; order: 2; }
+  .cf-item .cf-meta { order: 3; }
+  .cf-item .btn { order: 4; }
+  .cf-item .icon-btn { order: 5; }
+  .cf-form .cf-file { flex-basis: 100%; }
+  .cf-pdf { height: 62vh; }
+}
+
 /* ── 설치형(PWA) 안내 UI ──────────────────────────────────────────────
    · 상단 바에 '설치' 알약 버튼(레이아웃 높이 변화 없음) — 데이터 영역을 가리지 않는다.
    · iPhone Safari 는 하단 안내 카드(닫기 기억). */
@@ -1832,7 +1877,7 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
   var MEM = {
     issues: [], companies: [], logs: [], activities: [], todos: [], monthly: [],
     resources: [], files: [], weekly: [], company_geo: [], company_memos: [],
-    users: []
+    users: [], company_files: []
   };
   var UID_OF = {};   /* numeric id -> uuid (테이블별) */
   var SEQ = 900000;
@@ -2002,6 +2047,18 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
       };
     });
 
+    MEM.company_files = (d[13] || []).map(function (r) {
+      var id = rowId('company_files', r);
+      UID_OF['company_files:' + id] = r.id;
+      return {
+        id: id, uid: r.id,
+        company_id: cidOf(r.company_id),
+        category: r.category, file_name: r.file_name, mime_type: r.mime_type,
+        file_size: Number(r.file_size) || 0, storage_path: r.storage_path || null,
+        note: r.note || null, created_at: r.created_at, author_login: authorOf(r.created_by)
+      };
+    });
+
     MEM.weekly = (d[8] || []).map(function (r) {
       var id = rowId('weekly_reports', r);
       return {
@@ -2036,6 +2093,7 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     (d[3] || []).forEach(function (r, i) { if (MEM.activities[i]) MEM.activities[i].author_login = authorOf(r.created_by); });
     (d[4] || []).forEach(function (r, i) { if (MEM.todos[i]) MEM.todos[i].author_login = authorOf(r.created_by); });
     (d[10] || []).forEach(function (r, i) { if (MEM.company_memos[i]) MEM.company_memos[i].author_login = authorOf(r.created_by); });
+    (d[13] || []).forEach(function (r, i) { if (MEM.company_files[i]) MEM.company_files[i].author_login = authorOf(r.created_by); });
     MEM.companies.forEach(function (c) { c.memo_author_login = null; });
 
     /* 파생 필드 — 앱의 companiesView() 와 동일 규칙 */
@@ -2084,7 +2142,8 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
       sel('issue_types'), sel('companies'), sel('company_logs'), sel('activities'),
       sel('todos'), sel('monthly_issues'), sel('resources'), sel('resource_files'),
       sel('weekly_reports'), sel('company_geo'), sel('company_memos'), sel('comments'),
-      sel('members')
+      sel('members'),
+      sel('company_files').catch(function () { return []; })
     ]).then(function (d) {
       UID_OF = {};
       USED_IDS = {};
@@ -2245,6 +2304,14 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
   function mbText(bytes) {
     var mb = Number(bytes) / 1024 / 1024;
     return (Math.round(mb * 10) / 10) + 'MB';
+  }
+  var CF_CATS = ['재무제표', '크레탑', '기타'];
+  var CF_SLUG = { '재무제표': 'financial', '크레탑': 'credit', '기타': 'etc' };
+  function companyFilesPath(uid, cat, name) {
+    var rnd = (window.crypto && window.crypto.randomUUID)
+      ? window.crypto.randomUUID()
+      : (Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+    return 'companies/' + uid + '/' + (CF_SLUG[cat] || 'etc') + '/' + rnd + '.' + (fileExt(name) || 'bin');
   }
   function storagePathFor(name) {
     var d = new Date();
@@ -2495,6 +2562,53 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
         return sb.from('resource_files').delete().eq('id', uidFor('resource_files', p.id)).then(must);
       });
     },
+    insert_company_file: function (p) {
+      var file = p.file;
+      if (!file || !file.size) throw new Error('FILE_MISSING: 파일을 선택하세요.');
+      var ext = fileExt(file.name);
+      if (!OK_EXT[ext]) {
+        throw new Error('FILE_TYPE: 지원하지 않는 파일 형식(.' + (ext || '?') + ')입니다. PDF · 이미지 · 엑셀 · PPT · 한글 · 텍스트만 올릴 수 있습니다.');
+      }
+      if (Number(file.size) > MAX_UPLOAD) {
+        throw new Error('FILE_TOO_LARGE: 파일당 4MB까지 올릴 수 있습니다(이 파일 ' + mbText(file.size) + ').');
+      }
+      var cat = CF_CATS.indexOf(p.category) >= 0 ? p.category : '기타';
+      var uid = companyUid(p.company_id);
+      var path = companyFilesPath(uid, cat, file.name);
+      var mime = file.type || MIME_OF_EXT[ext] || 'application/octet-stream';
+      var onProgress = typeof p.onProgress === 'function' ? p.onProgress : null;
+      return putObject(path, file, mime, onProgress).then(function () {
+        return sb.from('company_files').insert({
+          company_id: uid,
+          category: cat,
+          file_name: file.name,
+          mime_type: mime,
+          file_size: file.size,
+          storage_path: path,
+          note: p.note || null
+        }).select('id').then(function (r) {
+          if (r.error) {
+            /* 행 생성 실패 → 올린 객체를 남기지 않는다 */
+            try { sb.storage.from(BUCKET).remove([path]).catch(function () {}); } catch (e) {}
+            throw r.error;
+          }
+          return r.data;
+        });
+      }).then(function (d) {
+        if (onProgress) { try { onProgress(100); } catch (e) {} }
+        return d;
+      });
+    },
+    delete_company_file: function (p) {
+      var f = (MEM.company_files || []).filter(function (x) { return Number(x.id) === Number(p.id); })[0];
+      if (!f) throw new Error('NOT_FOUND: 자료를 찾을 수 없습니다');
+      var drop = f.storage_path
+        ? sb.storage.from(BUCKET).remove([f.storage_path]).catch(function () {})
+        : Promise.resolve(null);
+      return Promise.resolve(drop).then(function () {
+        return sb.from('company_files').delete().eq('id', uidFor('company_files', p.id)).then(must);
+      });
+    },
     insert_user: function () { throw new Error('NOT_SUPPORTED: 작성자 관리는 관리자만 할 수 있습니다'); },
     update_user: function () { throw new Error('NOT_SUPPORTED: 작성자 관리는 관리자만 할 수 있습니다'); },
     delete_user: function () { throw new Error('NOT_SUPPORTED: 작성자 관리는 관리자만 할 수 있습니다'); },
@@ -2509,6 +2623,7 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     insert_monthly_issue: 1, set_monthly_issue_done: 1, delete_monthly_issue: 1,
     insert_resource: 1, update_resource: 1, delete_resource: 1,
     insert_resource_file: 1, update_resource_file: 1, delete_resource_file: 1,
+    insert_company_file: 1, delete_company_file: 1,
     insert_company_memo: 1, delete_company_memo: 1,
     insert_user: 1, update_user: 1, delete_user: 1,
     make_weekly_report: 1, resolve_sync_conflict: 1
@@ -2580,6 +2695,19 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
           return signPath(one.storage_path).then(function (url) {
             var row = {};
             Object.keys(one).forEach(function (k) { row[k] = one[k]; });
+            row.signed_url = url;
+            return ok([row]);
+          });
+        }
+        case 'load_company_files':
+          return ok((MEM.company_files || []).filter(function (r) { return Number(r.company_id) === Number(p.company_id); })
+            .sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); }));
+        case 'get_company_file': {
+          var cf = (MEM.company_files || []).filter(function (f) { return Number(f.id) === Number(p.id); })[0];
+          if (!cf) return ok([]);
+          return signPath(cf.storage_path).then(function (url) {
+            var row = {};
+            Object.keys(cf).forEach(function (k) { row[k] = cf[k]; });
             row.signed_url = url;
             return ok([row]);
           });
@@ -5426,8 +5554,95 @@ window.App = window.App || {};
     if (nameInput) nameInput.focus();
   };
 
+  /* ---------------- 업체 관련자료 (재무제표 / 크레탑 / 기타) ---------------- */
+  var CF_ORDER = ['재무제표', '크레탑', '기타'];
+
+  function cfSizeText(bytes) {
+    var b = Number(bytes) || 0;
+    if (b >= 1024 * 1024) return (Math.round(b / 1024 / 1024 * 10) / 10) + 'MB';
+    if (b >= 1024) return Math.round(b / 1024) + 'KB';
+    return b + 'B';
+  }
+
+  function companyFilesHtml(c, files) {
+    files = files || [];
+    var ro = !!window.__RO__;
+    var sorted = files.slice().sort(function (a, b) {
+      var ca = CF_ORDER.indexOf(a.category), cb = CF_ORDER.indexOf(b.category);
+      if (ca !== cb) return ca - cb;
+      return String(b.created_at).localeCompare(String(a.created_at));
+    });
+    var html = '<div class="mini-title cf-title">관련자료 <span class="count-pill">' + sorted.length + '</span></div>';
+
+    if (!ro) {
+      html += '<form class="inline-form cf-form" id="cf-form" onsubmit="return false">'
+        + '<select class="select" id="cf-cat" aria-label="자료 분류">'
+        + CF_ORDER.map(function (k) { return '<option value="' + k + '">' + k + '</option>'; }).join('')
+        + '</select>'
+        + '<label class="btn btn-sm cf-pick" for="cf-input">파일 선택</label>'
+        + '<input class="cf-file" id="cf-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.txt,.csv,.md,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.hwp,.hwpx" aria-label="관련자료 파일 선택">'
+        + '<span class="cf-limit">4MB 이하 · PDF·이미지·엑셀·PPT·한글·텍스트</span>'
+        + '<div class="cf-status" id="cf-status" hidden></div>'
+        + '</form>';
+    }
+
+    html += '<ul class="cf-list">'
+      + (sorted.length ? sorted.map(function (f) {
+        return '<li class="cf-item">'
+          + '<span class="cf-cat">' + A.esc(f.category) + '</span>'
+          + '<span class="cf-name" title="' + A.esc(f.file_name) + '">' + A.esc(f.file_name) + '</span>'
+          + '<span class="cf-meta">' + cfSizeText(f.file_size) + ' · ' + A.fmtDate(f.created_at) + '</span>'
+          + '<button type="button" class="btn btn-sm" data-cf-open="' + f.id + '">열기</button>'
+          + '<button type="button" class="btn btn-sm" data-cf-dl="' + f.id + '">다운로드</button>'
+          + (ro ? '' : '<button type="button" class="icon-btn tiny" data-cf-del="' + f.id + '" aria-label="삭제">✕</button>')
+          + '</li>';
+      }).join('') : '<li class="day-empty">' + (ro ? '등록된 관련자료가 없습니다.' : '재무제표 · 크레탑 · 기타 자료를 올려 두면 여기에서 바로 열 수 있습니다.') + '</li>')
+      + '</ul>';
+    return html;
+  }
+
+  A.openCompanyFile = async function (id) {
+    /* 상세 화면을 닫지 않도록 새 탭에서 연다. (PDF·이미지·텍스트는 브라우저가 바로 표시) */
+    var w = null;
+    try { w = window.open('', '_blank'); } catch (e) { w = null; }
+    var f;
+    try {
+      var res = await A.q('get_company_file', { id: id });
+      f = res.rows && res.rows[0];
+    } catch (err) {
+      if (w) { try { w.close(); } catch (e2) {} }
+      console.error('[company file]', err && err.message);
+      A.toast('자료를 열지 못했습니다', 'danger');
+      return;
+    }
+    if (!f) {
+      if (w) { try { w.close(); } catch (e3) {} }
+      A.toast('자료를 찾을 수 없습니다', 'danger');
+      return;
+    }
+    if (w && w.location) {
+      w.location.href = f.signed_url;
+      return;
+    }
+    A.downloadCompanyFile(id);
+  };
+
+  A.downloadCompanyFile = async function (id) {
+    try {
+      var res = await A.q('get_company_file', { id: id });
+      var f = res.rows && res.rows[0];
+      if (!f) { A.toast('자료를 찾을 수 없습니다', 'danger'); return; }
+      var blob = await A.fetchSigned(f.signed_url);
+      A.saveBlob(blob, f.file_name || 'download');
+      A.toast('다운로드를 시작했습니다');
+    } catch (err) {
+      console.error('[company file]', err && err.message);
+      A.toast('다운로드하지 못했습니다', 'danger');
+    }
+  };
+
   /* ---------------- detail ---------------- */
-  function detailBody(c, logs, acts) {
+  function detailBody(c, logs, acts, files) {
     var issues = A.issuesOf(c);
     var amount = A.amountOf(c);
     var manual = A.hasAmount(c);
@@ -5474,6 +5689,8 @@ window.App = window.App || {};
       + '<div style="grid-column:1/-1"><dt>주소</dt><dd>' + A.esc(c.address || '-') + '</dd></div>'
       + (c.memo ? '<div style="grid-column:1/-1"><dt>메모</dt><dd>' + A.esc(c.memo) + ' ' + A.authorBadge(c.memo_author_login) + '</dd></div>' : '')
       + '</dl>';
+
+    html += companyFilesHtml(c, files);
 
     html += '<div class="mini-title">미팅 · 전화 기록 <span class="count-pill">' + acts.length + '</span></div>'
       + '<form class="inline-form" id="act-form">'
@@ -5523,6 +5740,25 @@ window.App = window.App || {};
 
   A.bindCompanyDetail = function (m, c) {
     m.onclick = function (e) {
+      var cfOpen = e.target.closest('[data-cf-open]');
+      if (cfOpen) { A.openCompanyFile(Number(cfOpen.getAttribute('data-cf-open'))); return; }
+      var cfDl = e.target.closest('[data-cf-dl]');
+      if (cfDl) { A.downloadCompanyFile(Number(cfDl.getAttribute('data-cf-dl'))); return; }
+      var cfDel = e.target.closest('[data-cf-del]');
+      if (cfDel) {
+        A.confirm('이 관련자료를 삭제할까요? 되돌릴 수 없습니다.').then(async function (ok) {
+          if (!ok) return;
+          try {
+            await A.q('delete_company_file', { id: Number(cfDel.getAttribute('data-cf-del')) });
+            A.toast('자료를 삭제했습니다');
+            await A.loadAll(); A.render(); await refreshDetail(m, c.id);
+          } catch (err) {
+            console.error('[company file]', err && err.message);
+            A.toast('삭제하지 못했습니다', 'danger');
+          }
+        });
+        return;
+      }
       if (e.target.closest('[data-edit-company]')) {
         A.closeModal();
         A.openCompanyForm(c);
@@ -5609,6 +5845,29 @@ window.App = window.App || {};
         } catch (err) { console.error('[error]', err); A.toast('저장하지 못했습니다', 'danger'); }
       }
     };
+
+    var cfIn = m.querySelector('#cf-input');
+    if (cfIn) cfIn.onchange = async function () {
+      var file = cfIn.files && cfIn.files[0];
+      if (!file) return;
+      var catEl = m.querySelector('#cf-cat');
+      var cat = catEl ? catEl.value : '기타';
+      var st = m.querySelector('#cf-status');
+      if (st) { st.hidden = false; st.textContent = '올리는 중… 0%'; }
+      try {
+        await A.q('insert_company_file', {
+          company_id: c.id, category: cat, file: file, note: null,
+          onProgress: function (pct) { if (st) st.textContent = '올리는 중… ' + pct + '%'; }
+        });
+        A.toast('자료를 올렸습니다');
+        await A.loadAll(); A.render(); await refreshDetail(m, c.id);
+      } catch (err) {
+        var cmsg = String((err && err.message) || '');
+        if (!/^(FILE_|STORAGE_|BUCKET_|NOT_AUTHED)/.test(cmsg)) console.error('[company file]', cmsg);
+        if (st) st.textContent = '올리지 못했습니다 — ' + cmsg.replace(/^[A-Z][A-Z0-9_]{3,}:\s*/, '');
+        A.toast('자료를 올리지 못했습니다', 'danger');
+      }
+    };
   };
 
   async function refreshDetail(m, id) {
@@ -5616,12 +5875,13 @@ window.App = window.App || {};
     var res = await Promise.all([
       A.q('load_company', { id: id }),
       A.q('load_company_logs', { company_id: id }),
-      A.q('load_company_activities', { company_id: id })
+      A.q('load_company_activities', { company_id: id }),
+      A.q('load_company_files', { company_id: id })
     ]);
     var c = res[0].rows[0];
     if (!c) { A.closeModal(); return; }
     var bodyEl = m.querySelector('.modal-body');
-    bodyEl.innerHTML = detailBody(c, res[1].rows, res[2].rows);
+    bodyEl.innerHTML = detailBody(c, res[1].rows, res[2].rows, res[3].rows);
     var titleEl = m.querySelector('.modal-title');
     if (titleEl) titleEl.textContent = c.name;
     A.bindCompanyDetail(m, c);
@@ -5636,7 +5896,8 @@ window.App = window.App || {};
       res = await Promise.all([
         A.q('load_company', { id: id }),
         A.q('load_company_logs', { company_id: id }),
-        A.q('load_company_activities', { company_id: id })
+        A.q('load_company_activities', { company_id: id }),
+        A.q('load_company_files', { company_id: id })
       ]);
     } catch (err) {
       console.error('[error]', err);
@@ -5649,7 +5910,7 @@ window.App = window.App || {};
     var m = A.openModal({
       title: c.name,
       sub: [c.region, c.ceo, c.phone].filter(Boolean).join(' · ') || '업체 상세',
-      body: detailBody(c, res[1].rows, res[2].rows),
+      body: detailBody(c, res[1].rows, res[2].rows, res[3].rows),
       footer: footerHtml(),
       wide: true
     });
