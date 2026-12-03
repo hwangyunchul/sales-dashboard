@@ -1725,6 +1725,12 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
   }
 }
 
+/* ── 어제한일 카드: 완료 시각 배지 ───────────────────────────────────── */
+.yd-time { margin-left: auto; font-size: 11.5px; font-weight: 700; color: var(--ink-500); white-space: nowrap; }
+@media (max-width: 640px) {
+  .yd-time { margin-left: 0; }
+}
+
 /* ── 설치형(PWA) 안내 UI ──────────────────────────────────────────────
    · 상단 바에 '설치' 알약 버튼(레이아웃 높이 변화 없음) — 데이터 영역을 가리지 않는다.
    · iPhone Safari 는 하단 안내 카드(닫기 기억). */
@@ -1845,6 +1851,31 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
     var d = new Date();
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
+  /* 완료 시각(done_at)은 timestamptz — 날짜 판정은 한국 시간(UTC+9) 기준으로 한다 */
+  function kstStamp(iso) {
+    var t = new Date(iso);
+    if (isNaN(t.getTime())) return null;
+    var k = new Date(t.getTime() + 9 * 3600 * 1000);
+    return { date: k.toISOString().slice(0, 10), time: k.toISOString().slice(11, 16) };
+  }
+  function kstTodayISO() { return kstStamp(new Date().toISOString()).date; }
+  function kstShift(iso, days) {
+    var d = new Date(iso + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  }
+  function doneTodosView(targetISO) {
+    var want = targetISO || kstShift(kstTodayISO(), -1);
+    var rows = [];
+    MEM.todos.forEach(function (t) {
+      if (!t.done || !t.done_at) return;          /* 실제 완료 시각이 없으면 제외 */
+      var k = kstStamp(t.done_at);
+      if (!k || k.date !== want) return;
+      rows.push({ id: t.id, title: t.title, kind: t.kind, done_at: t.done_at, done_time: k.time, done_date: k.date });
+    });
+    rows.sort(function (a, b) { return String(a.done_at).localeCompare(String(b.done_at)); });
+    return rows;
+  }
   function amountOf(c) {
     if (!c) return 0;
     if (c.expected_override === null || c.expected_override === undefined || c.expected_override === '') return 0;
@@ -1923,7 +1954,8 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
       UID_OF['todos:' + id] = r.id;
       return {
         id: id, uid: r.id, todo_date: ds(r.todo_date), kind: r.kind || '미팅',
-        title: r.title, done: !!r.done, author_login: authorOf(r.created_by), ver: r.version
+        title: r.title, done: !!r.done, done_at: r.done_at || null,
+        author_login: authorOf(r.created_by), ver: r.version
       };
     });
 
@@ -2499,6 +2531,7 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
           return ok(MEM.activities.filter(function (r) { return Number(r.company_id) === Number(p.company_id); })
             .sort(function (a, b) { return String(b.act_date).localeCompare(String(a.act_date)); }));
         case 'dashboard_summary': return ok([summaryView()]);
+        case 'load_done_todos': return ok(doneTodosView(ds(p.date) || null));
         case 'load_calendar': return ok(calendarView(ds(p.start), ds(p.end)));
         case 'load_day': return ok(calendarView(ds(p.d), ds(p.d)));
         case 'load_company_geo': return ok(MEM.company_geo);
@@ -3427,7 +3460,8 @@ window.App = window.App || {};
       A.q('load_company_geo'),
       A.q('load_weekly_reports').catch(function () { return { rows: [] }; }),
       A.q('load_sync_conflicts').catch(function () { return { rows: [] }; }),
-      A.q('load_users').catch(function () { return { rows: [] }; })
+      A.q('load_users').catch(function () { return { rows: [] }; }),
+      A.q('load_done_todos').catch(function () { return { rows: [] }; })
     ]);
     var issues = results[0].rows;
     A.state.issues = issues;
@@ -3443,6 +3477,7 @@ window.App = window.App || {};
     A.state.weeklyReports = results[8].rows;
     A.state.syncConflicts = results[9].rows;
     A.state.users = results[10].rows || [];
+    A.state.doneYesterday = (results[11] && results[11].rows) || [];
 
     var map = {};
     A.state.calendar.forEach(function (r) {
@@ -4301,6 +4336,27 @@ window.App = window.App || {};
       + '</div></section>';
 
     html += '</div>'; /* split */
+
+    /* 어제한일 — 완료 시각(done_at)이 한국 시간 기준 어제인 할 일만 (읽기 전용) */
+    var yDone = A.state.doneYesterday || [];
+    var yesterdayISO = A.addDays(todayISO, -1);
+    html += '<section class="card" id="yesterday-card">'
+      + '<div class="card-head"><div>'
+      + '<div class="card-title">어제한일 <span class="count-pill">' + yDone.length + '건</span></div>'
+      + '<div class="card-sub">' + A.fmtDateKo(yesterdayISO) + ' · 완료 시각이 기록된 할 일만 표시</div>'
+      + '</div></div>'
+      + '<div class="card-body"><ul class="todo-list">'
+      + (yDone.length ? yDone.map(function (t) {
+        return '<li class="todo done">'
+          + '<input type="checkbox" checked disabled title="어제 완료한 할 일">'
+          + '<span class="kdot ' + A.esc(t.kind) + '"></span>'
+          + '<span class="txt">' + A.esc(t.title) + '</span>'
+          + '<span class="ktag">' + A.esc(t.kind) + '</span>'
+          + '<span class="yd-time">' + A.esc(t.done_time) + ' 완료</span>'
+          + '</li>';
+      }).join('') : '<li class="day-empty">어제 완료 시각이 기록된 할 일이 없습니다.</li>')
+      + '</ul></div></section>';
+
 
 
     /* ---- progress list ---- */
