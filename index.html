@@ -1671,23 +1671,46 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
 .grade-badge.gr-w { background: #fcfcfd; color: #98a2b3; border: 1px solid #edf0f4; font-weight: 600; }
 .tbl-co .grade-badge.gr-s { width: 24px; height: 24px; }
 
-/* ── 모바일(≤640px) 진행리스트 행 ─────────────────────────────────────────
-   등급 배지와 상태 배지 사이의 빈 여백을 줄이고, 그만큼을 업체명 열에 넘긴다.
-   · 배지·수치는 각 셀 안에 그대로 있고 겹치지 않는다(셀 폭 고정).
-   · 업체명은 폭이 넘치면 자연스럽게 줄바꿈(overflow-wrap:anywhere).
-   · 데스크톱·태블릿(≥641px)은 손대지 않는다 — 이 블록은 max-width:640px 전용. */
+/* ── 모바일(≤640px) 업체명 열 정리 ───────────────────────────────────────
+   ① 진행리스트(.tbl-prog) — 업체명은 한 줄 고정(넘치면 말줄임표), 등급·상태
+      셀과 배지의 좌우 여백을 줄여 그 폭을 업체명에 넘긴다. 계약완료 배지가
+      미팅 열로 넘치지 않도록 상태 열을 배지 폭에 맞춘다.
+   ② 업체리스트(.tbl-co) — 고정 폭을 재배분해 업체명 열을 넓히고, 등급·지역·
+      상태 셀의 좌우 패딩과 배지 패딩을 줄인다. 표는 종전처럼 가로 스크롤이며
+      문서 가로 넘침은 없다.
+   · 글자 크기는 그대로(업체명 13.5px) — 배지 11px 유지.
+   · 데스크톱·태블릿(≥641px)은 손대지 않는다 — 두 블록 모두 max-width:640px 전용. */
 @media (max-width: 640px) {
   .tbl-prog { table-layout: fixed; }
-  .tbl-prog th, .tbl-prog td { padding-left: 4px; padding-right: 4px; }
-  .tbl-prog th:nth-child(1), .tbl-prog td:nth-child(1) { width: 148px; padding-left: 12px; padding-right: 8px; overflow-wrap: anywhere; }
-  .tbl-prog th:nth-child(2), .tbl-prog td:nth-child(2) { width: 56px; }
-  .tbl-prog th:nth-child(3), .tbl-prog td:nth-child(3) { width: 60px; }
-  .tbl-prog th:nth-child(4), .tbl-prog td:nth-child(4) { width: 45px; }
-  .tbl-prog th:nth-child(5), .tbl-prog td:nth-child(5) { width: 45px; }
-  .tbl-prog th:nth-child(6), .tbl-prog td:nth-child(6) { width: 165px; }
-  .tbl-prog th:nth-child(7), .tbl-prog td:nth-child(7) { width: 121px; }
-  .tbl-prog td.prog-grade-cell { text-align: right; padding-right: 3px; }
-  .tbl-prog td:nth-child(3) { padding-left: 3px; }
+  .tbl-prog th, .tbl-prog td { padding-left: 2px; padding-right: 2px; }
+  .tbl-prog th:nth-child(1), .tbl-prog td:nth-child(1) { width: 182px; padding-left: 10px; padding-right: 6px; overflow-wrap: normal; }
+  .tbl-prog td:nth-child(1) .co-name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tbl-prog td:nth-child(1) .co-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tbl-prog th:nth-child(2), .tbl-prog td:nth-child(2) { width: 32px; text-align: center; }
+  .tbl-prog th:nth-child(3), .tbl-prog td:nth-child(3) { width: 72px; padding-left: 1px; }
+  .tbl-prog th:nth-child(4), .tbl-prog td:nth-child(4) { width: 38px; }
+  .tbl-prog th:nth-child(5), .tbl-prog td:nth-child(5) { width: 34px; }
+  .tbl-prog th:nth-child(6), .tbl-prog td:nth-child(6) { width: 156px; }
+  .tbl-prog th:nth-child(7), .tbl-prog td:nth-child(7) { width: 126px; }
+  .tbl-prog .badge { padding-left: 7px; padding-right: 7px; gap: 4px; max-width: 100%; }
+
+  .tbl-co col:nth-child(1) { width: 44px !important; }
+  .tbl-co col:nth-child(2) { width: 204px !important; }
+  .tbl-co col:nth-child(3) { width: 138px !important; }
+  .tbl-co col:nth-child(4) { width: 78px !important; }
+  .tbl-co col:nth-child(5) { width: 110px !important; }
+  .tbl-co col:nth-child(6) { width: 146px !important; }
+  .tbl-co col:nth-child(7) { width: 78px !important; }
+  .tbl-co col:nth-child(8) { width: 82px !important; }
+  .tbl-co col:nth-child(9) { width: 84px !important; }
+  .tbl-co col:nth-child(10) { width: 82px !important; }
+  .tbl-co col:nth-child(11) { width: 92px !important; }
+  .tbl-co col:nth-child(12) { width: 64px !important; }
+  .tbl-co .co-namecell { max-width: none; }
+  .tbl-co th, .tbl-co td { padding-left: 6px; padding-right: 6px; }
+  .tbl-co td.co-grade-cell { padding-left: 2px; padding-right: 2px; }
+  .tbl-co td:nth-child(4), .tbl-co td:nth-child(8) { padding-left: 6px; padding-right: 6px; }
+  .tbl-co .badge { padding-left: 7px; padding-right: 7px; gap: 4px; max-width: 100%; }
 }
 
 /* ── 모바일(≤640px) 상단 탭 바 ──────────────────────────────────────────
