@@ -1731,6 +1731,23 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
   .yd-time { margin-left: 0; }
 }
 
+/* ── 어제한일은 '월별 이슈 체크'와 같은 열에 바로 위로 ─────────────────────
+   · 데스크톱(>1080px): 3번째 열에서 어제한일 → 월별 이슈 체크 순으로 세로 배치
+   · ≤1080px: 3번째 열이 한 줄을 다 쓰므로 어제한일 → 월별 순서 그대로
+   · ≤900px: 한 열 목록이라 오늘 → 내일 → 어제한일 → 월별 순서
+   · 카드 사이 간격은 기존 .split 과 같은 14px, 카드 기본 위 여백은 제거 */
+.split-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.split-col > .card { margin-top: 0; display: flex; flex-direction: column; }
+.split-col > .card > .card-body { flex: 1; display: flex; flex-direction: column; }
+.split-col > .card .todo-list,
+.split-col > .card .missues { flex: 1; }
+@media (max-width: 1080px) {
+  .split-3 > .split-col:nth-child(3) { grid-column: 1 / -1; }
+}
+@media (max-width: 900px) {
+  .split-3 > .split-col:nth-child(3) { grid-column: auto; }
+}
+
 /* ── 설치형(PWA) 안내 UI ──────────────────────────────────────────────
    · 상단 바에 '설치' 알약 버튼(레이아웃 높이 변화 없음) — 데이터 영역을 가리지 않는다.
    · iPhone Safari 는 하단 안내 카드(닫기 기억). */
@@ -4311,6 +4328,28 @@ window.App = window.App || {};
     var mkLabel = (A.C.MONTHS.filter(function (m) { return m.key === mk; })[0] || { label: mk }).label;
     var mDone = A.state.monthly.filter(function (m) { return m.done; }).length;
 
+    html += '<div class="split-col" id="monthly-col">';
+    /* 어제한일 — 완료 시각(done_at)이 한국 시간 기준 어제인 할 일만 (읽기 전용) */
+    var yDone = A.state.doneYesterday || [];
+    var yesterdayISO = A.addDays(todayISO, -1);
+    html += '<section class="card" id="yesterday-card">'
+      + '<div class="card-head"><div>'
+      + '<div class="card-title">어제한일 <span class="count-pill">' + yDone.length + '건</span></div>'
+      + '<div class="card-sub">' + A.fmtDateKo(yesterdayISO) + ' · 완료 시각이 기록된 할 일만 표시</div>'
+      + '</div></div>'
+      + '<div class="card-body"><ul class="todo-list">'
+      + (yDone.length ? yDone.map(function (t) {
+        return '<li class="todo done">'
+          + '<input type="checkbox" checked disabled title="어제 완료한 할 일">'
+          + '<span class="kdot ' + A.esc(t.kind) + '"></span>'
+          + '<span class="txt">' + A.esc(t.title) + '</span>'
+          + '<span class="ktag">' + A.esc(t.kind) + '</span>'
+          + '<span class="yd-time">' + A.esc(t.done_time) + ' 완료</span>'
+          + '</li>';
+      }).join('') : '<li class="day-empty">어제 완료 시각이 기록된 할 일이 없습니다.</li>')
+      + '</ul></div></section>';
+
+
     html += '<section class="card">'
       + '<div class="card-head"><div>'
       + '<div class="card-title">월별 이슈 체크 <span class="count-pill">' + mDone + '/' + A.state.monthly.length + '</span></div>'
@@ -4335,28 +4374,9 @@ window.App = window.App || {};
       + '</form>'
       + '</div></section>';
 
+    html += '</div>'; /* split-col */
+
     html += '</div>'; /* split */
-
-    /* 어제한일 — 완료 시각(done_at)이 한국 시간 기준 어제인 할 일만 (읽기 전용) */
-    var yDone = A.state.doneYesterday || [];
-    var yesterdayISO = A.addDays(todayISO, -1);
-    html += '<section class="card" id="yesterday-card">'
-      + '<div class="card-head"><div>'
-      + '<div class="card-title">어제한일 <span class="count-pill">' + yDone.length + '건</span></div>'
-      + '<div class="card-sub">' + A.fmtDateKo(yesterdayISO) + ' · 완료 시각이 기록된 할 일만 표시</div>'
-      + '</div></div>'
-      + '<div class="card-body"><ul class="todo-list">'
-      + (yDone.length ? yDone.map(function (t) {
-        return '<li class="todo done">'
-          + '<input type="checkbox" checked disabled title="어제 완료한 할 일">'
-          + '<span class="kdot ' + A.esc(t.kind) + '"></span>'
-          + '<span class="txt">' + A.esc(t.title) + '</span>'
-          + '<span class="ktag">' + A.esc(t.kind) + '</span>'
-          + '<span class="yd-time">' + A.esc(t.done_time) + ' 완료</span>'
-          + '</li>';
-      }).join('') : '<li class="day-empty">어제 완료 시각이 기록된 할 일이 없습니다.</li>')
-      + '</ul></div></section>';
-
 
 
     /* ---- progress list ---- */
