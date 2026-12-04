@@ -1816,6 +1816,38 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
   .cf-pdf { height: 62vh; }
 }
 
+/* ── 모바일(≤640px) 멘토 보고 업체명 열 ──────────────────────────────────
+   '멘토 보고 → 업체별 진행 현황' 표만 대상. 지역·등급·상태의 폭과 셀/배지
+   좌우 여백을 줄여 그 폭을 업체명에 넘기고, 업체명은 한 줄 고정한다
+   (넘치는 매우 긴 이름만 말줄임표). 업체리스트·진행리스트(.tbl-co/.tbl-prog)
+   와 데스크톱(≥641px)은 건드리지 않는다 — 이 블록은 max-width:640px 전용. */
+@media (max-width: 640px) {
+  .tbl-mentor { table-layout: fixed; }
+  .tbl-mentor th, .tbl-mentor td { padding-left: 6px; padding-right: 6px; }
+  .tbl-mentor th:nth-child(1), .tbl-mentor td:nth-child(1) { width: 178px; padding-left: 10px; padding-right: 4px; }
+  .tbl-mentor td:nth-child(1) .co-name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tbl-mentor td:nth-child(1) .co-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tbl-mentor th:nth-child(2), .tbl-mentor td:nth-child(2) { width: 70px; padding-left: 5px; padding-right: 5px; }
+  .tbl-mentor th:nth-child(3), .tbl-mentor td:nth-child(3) { width: 34px; padding-left: 3px; padding-right: 3px; }
+  .tbl-mentor th:nth-child(4), .tbl-mentor td:nth-child(4) { width: 74px; padding-left: 5px; padding-right: 5px; }
+  .tbl-mentor th:nth-child(5), .tbl-mentor td:nth-child(5) { width: 48px; }
+  .tbl-mentor th:nth-child(6), .tbl-mentor td:nth-child(6) { width: 48px; }
+  .tbl-mentor th:nth-child(7), .tbl-mentor td:nth-child(7) { width: 74px; }
+  .tbl-mentor th:nth-child(8), .tbl-mentor td:nth-child(8) { width: 90px; min-width: 0 !important; }
+  .tbl-mentor .prog-cell { min-width: 0; gap: 5px; }
+  .tbl-mentor .prog-cell b { width: 26px; font-size: 11px; }
+  .tbl-mentor .badge { padding-left: 6px; padding-right: 6px; gap: 4px; max-width: 100%; }
+}
+
+/* 좁은 폰(≤389px)에서는 업체명 칸을 조금 줄여 지역·등급·상태 4열이 화면 안에
+   들어오게 한다(상태 배지가 카드 끝에서 잘리지 않도록). 390px 이상은 위 178px 유지. */
+@media (max-width: 389px) {
+  .tbl-mentor th:nth-child(1), .tbl-mentor td:nth-child(1) { width: 163px; }
+}
+@media (max-width: 369px) {
+  .tbl-mentor th:nth-child(1), .tbl-mentor td:nth-child(1) { width: 148px; }
+}
+
 /* ── 설치형(PWA) 안내 UI ──────────────────────────────────────────────
    · 상단 바에 '설치' 알약 버튼(레이아웃 높이 변화 없음) — 데이터 영역을 가리지 않는다.
    · iPhone Safari 는 하단 안내 카드(닫기 기억). */
