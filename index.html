@@ -1848,6 +1848,23 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
   .tbl-mentor th:nth-child(1), .tbl-mentor td:nth-child(1) { width: 148px; }
 }
 
+/* ── 어제한일 카드: 어제 날짜의 미완료 항목 ─────────────────────────────
+   완료 항목(회색 취소선 + 시각)과 구분되는 '미완료' 배지만 붙인다. 카드는 읽기 전용. */
+.todo.open .txt { color: var(--ink-700); }
+.yd-open {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.45;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn-500) 14%, transparent);
+  color: color-mix(in srgb, var(--warn-500) 78%, var(--ink-900));
+}
+@media (max-width: 640px) { .yd-open { margin-left: 0; } }
+
 /* ── 설치형(PWA) 안내 UI ──────────────────────────────────────────────
    · 상단 바에 '설치' 알약 버튼(레이아웃 높이 변화 없음) — 데이터 영역을 가리지 않는다.
    · iPhone Safari 는 하단 안내 카드(닫기 기억). */
@@ -1983,15 +2000,25 @@ body.site-readonly #mentor-comment .todo input[type="checkbox"] { display: none;
   }
   function doneTodosView(targetISO) {
     var want = targetISO || kstShift(kstTodayISO(), -1);
-    var rows = [];
+    var doneRows = [], openRows = [];
     MEM.todos.forEach(function (t) {
-      if (!t.done || !t.done_at) return;          /* 실제 완료 시각이 없으면 제외 */
-      var k = kstStamp(t.done_at);
-      if (!k || k.date !== want) return;
-      rows.push({ id: t.id, title: t.title, kind: t.kind, done_at: t.done_at, done_time: k.time, done_date: k.date });
+      if (t.done) {
+        if (!t.done_at) return;                    /* 완료한 일: 실제 완료 시각이 없으면 어느 날짜에도 넣지 않는다 */
+        var k = kstStamp(t.done_at);
+        if (!k || k.date !== want) return;
+        doneRows.push({ id: t.id, title: t.title, kind: t.kind, done: true,
+          done_at: t.done_at, done_time: k.time, done_date: k.date });
+      } else {
+        /* 미완료: 완료 시각이 아니라 할 일 날짜(todo_date)가 어제인 것만 — done_at 이 없어도 표시 */
+        var td = t.todo_date ? String(t.todo_date).slice(0, 10) : '';
+        if (td !== want) return;
+        openRows.push({ id: t.id, title: t.title, kind: t.kind, done: false,
+          incomplete: true, todo_date: td });
+      }
     });
-    rows.sort(function (a, b) { return String(a.done_at).localeCompare(String(b.done_at)); });
-    return rows;
+    doneRows.sort(function (a, b) { return String(a.done_at).localeCompare(String(b.done_at)); });
+    openRows.sort(function (a, b) { return (a.id || 0) - (b.id || 0); });
+    return doneRows.concat(openRows);             /* 완료(시각 오름차순) → 미완료(목록 아래) */
   }
   function amountOf(c) {
     if (!c) return 0;
@@ -4512,16 +4539,27 @@ window.App = window.App || {};
     var mDone = A.state.monthly.filter(function (m) { return m.done; }).length;
 
     html += '<div class="split-col" id="monthly-col">';
-    /* 어제한일 — 완료 시각(done_at)이 한국 시간 기준 어제인 할 일만 (읽기 전용) */
+    /* 어제한일 — 완료 시각(done_at)이 한국 시간 기준 어제인 완료 + 어제 날짜의 미완료 (읽기 전용) */
     var yDone = A.state.doneYesterday || [];
+    var yDoneN = 0, yOpenN = 0;
+    yDone.forEach(function (t) { if (t.incomplete) yOpenN++; else yDoneN++; });
     var yesterdayISO = A.addDays(todayISO, -1);
     html += '<section class="card" id="yesterday-card">'
       + '<div class="card-head"><div>'
       + '<div class="card-title">어제한일 <span class="count-pill">' + yDone.length + '건</span></div>'
-      + '<div class="card-sub">' + A.fmtDateKo(yesterdayISO) + ' · 완료 시각이 기록된 할 일만 표시</div>'
+      + '<div class="card-sub">' + A.fmtDateKo(yesterdayISO) + ' · 완료 ' + yDoneN + '건 · 미완료 ' + yOpenN + '건</div>'
       + '</div></div>'
       + '<div class="card-body"><ul class="todo-list">'
       + (yDone.length ? yDone.map(function (t) {
+        if (t.incomplete) {
+          return '<li class="todo open">'
+            + '<input type="checkbox" disabled title="어제 완료하지 못한 할 일">'
+            + '<span class="kdot ' + A.esc(t.kind) + '"></span>'
+            + '<span class="txt">' + A.esc(t.title) + '</span>'
+            + '<span class="ktag">' + A.esc(t.kind) + '</span>'
+            + '<span class="yd-open">미완료</span>'
+            + '</li>';
+        }
         return '<li class="todo done">'
           + '<input type="checkbox" checked disabled title="어제 완료한 할 일">'
           + '<span class="kdot ' + A.esc(t.kind) + '"></span>'
@@ -4529,7 +4567,7 @@ window.App = window.App || {};
           + '<span class="ktag">' + A.esc(t.kind) + '</span>'
           + '<span class="yd-time">' + A.esc(t.done_time) + ' 완료</span>'
           + '</li>';
-      }).join('') : '<li class="day-empty">어제 완료 시각이 기록된 할 일이 없습니다.</li>')
+      }).join('') : '<li class="day-empty">어제 완료한 일도, 어제 날짜로 남은 할 일도 없습니다.</li>')
       + '</ul></div></section>';
 
 
